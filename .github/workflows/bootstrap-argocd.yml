@@ -100,7 +100,19 @@ jobs:
           kubelogin convert-kubeconfig -l azurecli
           kubectl version -o json | jq -r '.serverVersion.gitVersion // "server version unavailable"'
 
+      - name: Detect self-managed Argo CD
+        id: self_managed
+        run: |
+          if kubectl -n "$ARGOCD_NAMESPACE" get application argocd >/dev/null 2>&1; then
+            echo "self_managed=true" >> "$GITHUB_OUTPUT"
+            echo "Application argocd exists in $ARGOCD_NAMESPACE: Argo CD is self-managed; skipping Helm"
+          else
+            echo "self_managed=false" >> "$GITHUB_OUTPUT"
+            echo "Application argocd not found in $ARGOCD_NAMESPACE: fresh-cluster bootstrap; running Helm"
+          fi
+
       - name: Render Argo CD chart
+        if: steps.self_managed.outputs.self_managed != 'true'
         run: |
           helm repo add argo https://argoproj.github.io/argo-helm
           helm template argocd argo/argo-cd \
@@ -110,7 +122,7 @@ jobs:
           echo "Rendered $(grep -c '^kind:' "$RUNNER_TEMP/argocd-rendered.yaml") resources"
 
       - name: Dry run (server-side)
-        if: env.DRY_RUN == 'true'
+        if: env.DRY_RUN == 'true' && steps.self_managed.outputs.self_managed != 'true'
         run: |
           kubectl get nodes
           if kubectl get namespace "$ARGOCD_NAMESPACE" >/dev/null 2>&1; then
@@ -125,13 +137,20 @@ jobs:
           echo "Dry run complete; nothing changed"
 
       - name: Install or upgrade Argo CD
-        if: env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true' && steps.self_managed.outputs.self_managed != 'true'
         run: |
           helm upgrade --install argocd argo/argo-cd \
             --namespace "$ARGOCD_NAMESPACE" --create-namespace \
             --version "$ARGOCD_CHART_VERSION" \
             -f bootstrap/argocd/values.yaml \
             --atomic --timeout 5m
+
+      - name: Dry run AppProjects and root app-of-apps (self-managed)
+        if: env.DRY_RUN == 'true' && steps.self_managed.outputs.self_managed == 'true'
+        run: |
+          kubectl apply --dry-run=server -f clusters/dev/projects/
+          kubectl apply --dry-run=server -f clusters/dev/root-app.yaml
+          echo "Dry run complete; nothing changed"
 
       # AppProjects must exist before root references project: platform; also locks default immediately.
       - name: Apply AppProjects
