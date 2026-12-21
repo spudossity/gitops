@@ -56,11 +56,23 @@ jobs:
               echo "::error::Rendered chart still includes $component"; fail=1
             fi
           done
-          if grep -E '^[[:space:]]*image:' "$RUNNER_TEMP/argocd-rendered.yaml" | grep -F 'quay.io/argoproj/argocd' | grep -vq ':v3.6.7$'; then
+          argocd_images=$(grep -E '^[[:space:]]*image:' "$RUNNER_TEMP/argocd-rendered.yaml" | grep -F 'crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd' || true)
+          if [ -z "$argocd_images" ]; then
+            echo "::error::No rendered Argo CD images use crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd"; fail=1
+          elif grep -vq ':v3.6.7$' <<<"$argocd_images"; then
             echo "::error::Rendered Argo CD images are not all v3.6.7"; fail=1
           fi
           grep -E '^kind:' "$RUNNER_TEMP/argocd-rendered.yaml" | sort | uniq -c
           exit "$fail"
+
+      - name: Check rendered images come from the ACR mirror allowlist
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          inputs=("$RUNNER_TEMP/argocd-rendered.yaml")
+          while IFS= read -r k; do
+            inputs+=("$(dirname "$k")")
+          done < <(git ls-files '*kustomization.yaml' '*kustomization.yml' '*Kustomization')
+          python scripts/check-image-mirror.py mirror/images.yaml "${inputs[@]}"
 
       - name: Validate Argo CD Applications against chart CRD schema
         run: |

@@ -2,9 +2,11 @@
 # Chart: argo/argo-cd 10.20.12 (chart appVersion v3.6.6).
 # Used by .github/workflows/bootstrap-argocd.yml and by the self-managed
 # Application in clusters/dev/apps/argocd.yaml.
+# All images are pulled from crspudossity.azurecr.io/mirror (see mirror/images.yaml).
 
 global:
   image:
+    repository: crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd
     # Chart 10.20.12 defaults to v3.6.6; pin the latest patch release.
     tag: "v3.6.7"
 
@@ -28,9 +30,25 @@ dex:
 notifications:
   enabled: false
 
+# Only used when redis-ha is disabled; kept mirrored for consistency.
+redis:
+  image:
+    repository: crspudossity.azurecr.io/mirror/ecr-public.aws.com/docker/library/redis
+    tag: 8.6.4-alpine
+
 redis-ha:
   enabled: true
+  image:
+    repository: crspudossity.azurecr.io/mirror/ecr-public.aws.com/docker/library/redis
+    tag: 8.6.4-alpine
+  configmapTest:
+    image:
+      repository: crspudossity.azurecr.io/mirror/docker.io/koalaman/shellcheck
+      tag: v0.11.0
   haproxy:
+    image:
+      repository: crspudossity.azurecr.io/mirror/ecr-public.aws.com/docker/library/haproxy
+      tag: 3.3.10-alpine
     deploymentStrategy:
       type: RollingUpdate
       rollingUpdate:
