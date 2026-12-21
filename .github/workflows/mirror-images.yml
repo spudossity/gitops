@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          while IFS=$'\t' read -r source target; do
+          while IFS=$'\t' read -r _ target; do
             if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
               echo "present $ACR_NAME.azurecr.io/$target"
             else
