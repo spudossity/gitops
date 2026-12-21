@@ -1,0 +1,162 @@
+"""Check rendered workloads against the dev Gatekeeper policies with gator test.
+
+Usage: check-gator.py <gator-binary> [repo-root]
+
+Renders apps/gatekeeper-policies/overlays/dev and every workloads/*/overlays/dev,
+expands pod controllers into Pods (Gatekeeper Pod constraints only match kind Pod),
+and runs gator test. Fails on deny violations and on any gator or render error.
+warn/dryrun violations are printed as warnings.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+POLICIES = "apps/gatekeeper-policies/overlays/dev"
+POD_CONTROLLERS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
+NON_DENY = {"warn", "dryrun"}
+
+
+def fail(msg):
+    print(f"::error::{msg}")
+    return 1
+
+
+def render(path):
+    try:
+        proc = subprocess.run(["kubectl", "kustomize", path], capture_output=True, text=True)
+    except OSError as exc:
+        raise RuntimeError(f"cannot run kubectl kustomize: {exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"kubectl kustomize {path} failed: {proc.stderr.strip()}")
+    return [doc for doc in yaml.safe_load_all(proc.stdout) if doc]
+
+
+def flatten(docs):
+    for doc in docs:
+        if doc.get("kind") == "List" and isinstance(doc.get("items"), list):
+            yield from flatten([item for item in doc["items"] if item])
+        else:
+            yield doc
+
+
+def pod_template(doc):
+    spec = doc.get("spec") or {}
+    if doc.get("kind") == "CronJob":
+        spec = ((spec.get("jobTemplate") or {}).get("spec")) or {}
+    return spec.get("template")
+
+
+def expand(docs, namespace):
+    out = []
+    for doc in flatten(docs):
+        meta = doc.setdefault("metadata", {})
+        meta.setdefault("namespace", namespace)
+        out.append(doc)
+        kind = doc.get("kind")
+        if kind not in POD_CONTROLLERS and kind != "CronJob":
+            continue
+        template = pod_template(doc)
+        if not isinstance(template, dict) or not isinstance(template.get("spec"), dict):
+            raise RuntimeError(f"{kind}/{meta.get('name')} has no pod template")
+        pod_meta = dict(template.get("metadata") or {})
+        pod_meta["name"] = meta.get("name")
+        pod_meta["namespace"] = meta["namespace"]
+        out.append({"apiVersion": "v1", "kind": "Pod", "metadata": pod_meta, "spec": template["spec"]})
+    return out
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        return fail("usage: check-gator.py <gator-binary> [repo-root]")
+    gator = sys.argv[1]
+    root = sys.argv[2] if len(sys.argv) == 3 else "."
+
+    try:
+        policies = render(os.path.join(root, POLICIES))
+    except RuntimeError as exc:
+        return fail(str(exc))
+    templates = [d for d in policies if d.get("kind") == "ConstraintTemplate"]
+    constraints = [d for d in policies if str(d.get("apiVersion", "")).startswith("constraints.gatekeeper.sh/")]
+    if not templates or not constraints:
+        return fail(f"{POLICIES} rendered {len(templates)} ConstraintTemplates and {len(constraints)} Constraints")
+
+    overlays = sorted(
+        os.path.dirname(p)
+        for p in glob.glob(os.path.join(root, "workloads", "*", "overlays", "dev", "kustomization.y*ml"))
+    )
+    if not overlays:
+        return fail("no workloads/*/overlays/dev found")
+
+    objects = []
+    checked = []
+    for overlay in overlays:
+        app = os.path.relpath(overlay, root).split(os.sep)[1]
+        try:
+            docs = expand(render(overlay), app)
+        except RuntimeError as exc:
+            return fail(str(exc))
+        if not docs:
+            return fail(f"{os.path.relpath(overlay, root)} rendered no resources")
+        pods = sum(1 for d in docs if d.get("kind") == "Pod")
+        print(f"{os.path.relpath(overlay, root)}: {len(docs)} objects ({pods} Pods)")
+        objects += docs
+        checked.append(app)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        policy_file = os.path.join(tmp, "policies.yaml")
+        object_file = os.path.join(tmp, "objects.yaml")
+        with open(policy_file, "w") as f:
+            yaml.safe_dump_all(policies, f)
+        with open(object_file, "w") as f:
+            yaml.safe_dump_all(objects, f)
+        try:
+            proc = subprocess.run(
+                [gator, "test", "--filename", policy_file, "--filename", object_file, "--output", "json"],
+                capture_output=True,
+                text=True,
+            )
+        except OSError as exc:
+            return fail(f"cannot run gator {gator}: {exc}")
+
+    try:
+        violations = json.loads(proc.stdout) or []
+    except json.JSONDecodeError:
+        violations = None
+    if proc.returncode not in (0, 1) or violations is None or not isinstance(violations, list):
+        return fail(f"gator test failed (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+
+    denied = 0
+    for v in violations:
+        constraint = (v.get("constraint") or {}).get("metadata", {}).get("name")
+        action = v.get("enforcementAction") or "deny"
+        obj = v.get("violatingObject") or {}
+        meta = obj.get("metadata") or {}
+        where = f"{obj.get('kind')} {meta.get('namespace', '')}/{meta.get('name')}".replace(" /", " ")
+        line = f"{action} {constraint} on {where}: {v.get('msg')}"
+        if action in NON_DENY:
+            print(f"::warning::{line}")
+        else:
+            denied += 1
+            print(f"::error::{line}")
+
+    deny_reported = sum(1 for v in violations if (v.get("enforcementAction") or "deny") not in NON_DENY)
+    if proc.returncode == 1 and deny_reported == 0:
+        return fail("gator test exited 1 without reporting a deny violation")
+    if denied:
+        print(f"gator: {denied} deny violation(s) in workloads {checked}")
+        return 1
+    warned = len(violations)
+    print(
+        f"ok gator: {len(templates)} ConstraintTemplates, {len(constraints)} Constraints, "
+        f"workloads {checked}, {warned} warn/dryrun violation(s)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
