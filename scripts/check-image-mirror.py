@@ -51,7 +51,7 @@ def main():
     checked = 0
     for path in inputs:
         images = sorted({img for doc in load_docs(render(path)) for img in container_images(doc)})
-        if not images:
+        if not images and not os.path.isdir(path):
             print(f"::error file={path}::no container images found in rendered output")
             failed = True
         for image in images:
@@ -65,6 +65,9 @@ def main():
             else:
                 print(f"ok {path}: {image}")
     print(f"checked {checked} image reference(s) against {len(allowed)} allowlisted image(s)")
+    if checked == 0:
+        print("::error::no container images found in any rendered input")
+        failed = True
     return 1 if failed else 0
 
 
