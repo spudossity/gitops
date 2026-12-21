@@ -75,10 +75,10 @@ jobs:
           done < <(git ls-files '*kustomization.yaml' '*kustomization.yml' '*Kustomization')
           python scripts/check-image-mirror.py mirror/images.yaml "${inputs[@]}"
 
-      - name: Validate Argo CD Applications against chart CRD schema
+      - name: Validate Argo CD Applications and AppProjects
         run: |
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5 jsonschema==4.26.0
-          python scripts/validate-applications.py "$RUNNER_TEMP/argocd-rendered.yaml" clusters/dev/root-app.yaml clusters/dev/apps/*.yaml
+          python scripts/validate-applications.py "$RUNNER_TEMP/argocd-rendered.yaml" clusters/dev/projects/*.yaml clusters/dev/root-app.yaml clusters/dev/apps/*.yaml
 
       - name: Validate Kustomize overlays
         run: |

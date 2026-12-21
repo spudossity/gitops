@@ -1,0 +1,35 @@
+# Restricted project for workload apps: workload namespaces only, no cluster-scoped resources.
+# sourceRepos is an explicit allowlist (empty until the first workload repo is onboarded).
+# No '!' negations or '*' wildcards: in Argo CD a '!' entry matches every non-matching URL,
+# and a '*' server on a negated namespace matches every cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Workload apps from explicitly allowlisted spudossity repositories.
+  sourceRepos: []
+  destinations:
+    - namespace: '!kube-*'
+      server: https://kubernetes.default.svc
+    - namespace: '!default'
+      server: https://kubernetes.default.svc
+    - namespace: '!argocd'
+      server: https://kubernetes.default.svc
+    - namespace: '!gatekeeper-system'
+      server: https://kubernetes.default.svc
+    - namespace: '!cert-manager'
+      server: https://kubernetes.default.svc
+    - namespace: '!opentelemetry-operator-system'
+      server: https://kubernetes.default.svc
+    - namespace: '!observability'
+      server: https://kubernetes.default.svc
+    - namespace: '*'
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: argoproj.io
+      kind: '*'
