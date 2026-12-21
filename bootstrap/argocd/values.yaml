@@ -43,7 +43,7 @@ redis-ha:
     tag: 8.6.4-alpine
   configmapTest:
     image:
-      repository: crspudossity.azurecr.io/mirror/docker.io/koalaman/shellcheck
+      repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/koalaman/shellcheck
       tag: v0.11.0
   haproxy:
     image:

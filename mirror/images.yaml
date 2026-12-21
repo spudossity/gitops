@@ -12,5 +12,5 @@ images:
   - source: mirror.gcr.io/library/haproxy:3.3.10-alpine
     target: mirror/mirror.gcr.io/library/haproxy:3.3.10-alpine
   # redis-ha helm test hook (argocd-redis-ha-configmap-test)
-  - source: docker.io/koalaman/shellcheck:v0.11.0
-    target: mirror/docker.io/koalaman/shellcheck:v0.11.0
+  - source: mirror.gcr.io/koalaman/shellcheck:v0.11.0
+    target: mirror/mirror.gcr.io/koalaman/shellcheck:v0.11.0
