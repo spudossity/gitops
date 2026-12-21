@@ -59,4 +59,4 @@ kind: K8sBlockLoadBalancer
 metadata:
   name: block-load-balancer
 spec:
-  enforcementAction: warn
+  enforcementAction: deny

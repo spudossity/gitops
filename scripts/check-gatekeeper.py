@@ -80,6 +80,11 @@ def main():
                 error(policies_path, f"{kind}/{name} parameters.repos must be [\"{ACR_PREFIX}\"]")
             if excluded != ALLOWED_REPOS_EXEMPT:
                 error(policies_path, f"{kind}/{name} excludedNamespaces must be {ALLOWED_REPOS_EXEMPT}, got {excluded}")
+        elif kind == "K8sBlockLoadBalancer":
+            if spec.get("enforcementAction") != "deny":
+                error(policies_path, f"{kind}/{name} must set enforcementAction: deny")
+            if excluded != OTHER_EXEMPT:
+                error(policies_path, f"{kind}/{name} excludedNamespaces must be {OTHER_EXEMPT}, got {excluded}")
         else:
             if spec.get("enforcementAction") != "warn":
                 error(policies_path, f"{kind}/{name} must set enforcementAction: warn on dev")

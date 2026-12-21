@@ -20,3 +20,4 @@ spec:
       - cert-manager
       - opentelemetry-operator-system
       - observability
+  enforcementAction: deny
