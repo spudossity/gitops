@@ -116,12 +116,21 @@ jobs:
           version=$(python - <<'PY'
           import yaml
 
+
+          def version(value, source):
+              if isinstance(value, str):
+                  value = value.strip()
+                  if value and not any(c.isspace() for c in value):
+                      return value
+              raise SystemExit(f"::error::{source} must be a non-empty string with no whitespace")
+
+
           with open("clusters/dev/apps/argocd.yaml") as f:
               app = yaml.safe_load(f)
           sources = [s for s in app["spec"].get("sources", []) if s.get("chart") == "argo-cd"]
-          if len(sources) != 1 or not sources[0].get("targetRevision"):
-              raise SystemExit("::error::Expected exactly one argo-cd chart source with targetRevision in clusters/dev/apps/argocd.yaml")
-          print(sources[0]["targetRevision"])
+          if len(sources) != 1:
+              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/dev/apps/argocd.yaml")
+          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/dev/apps/argocd.yaml"))
           PY
           )
           echo "ARGOCD_CHART_VERSION=$version" >> "$GITHUB_ENV"

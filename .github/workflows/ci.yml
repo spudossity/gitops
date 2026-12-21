@@ -42,18 +42,24 @@ jobs:
           versions=$(python - <<'PY'
           import yaml
 
+
+          def version(value, source):
+              if isinstance(value, str):
+                  value = value.strip()
+                  if value and not any(c.isspace() for c in value):
+                      return value
+              raise SystemExit(f"::error::{source} must be a non-empty string with no whitespace")
+
+
           with open("clusters/dev/apps/argocd.yaml") as f:
               app = yaml.safe_load(f)
           sources = [s for s in app["spec"].get("sources", []) if s.get("chart") == "argo-cd"]
-          if len(sources) != 1 or not sources[0].get("targetRevision"):
-              raise SystemExit("::error::Expected exactly one argo-cd chart source with targetRevision in clusters/dev/apps/argocd.yaml")
+          if len(sources) != 1:
+              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/dev/apps/argocd.yaml")
           with open("bootstrap/argocd/values.yaml") as f:
               values = yaml.safe_load(f) or {}
-          tag = str(((values.get("global") or {}).get("image") or {}).get("tag") or "").strip()
-          if not tag:
-              raise SystemExit("::error::bootstrap/argocd/values.yaml is missing global.image.tag")
-          print(sources[0]["targetRevision"])
-          print(tag)
+          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/dev/apps/argocd.yaml"))
+          print(version(((values.get("global") or {}).get("image") or {}).get("tag"), "global.image.tag in bootstrap/argocd/values.yaml"))
           PY
           )
           mapfile -t versions <<<"$versions"
