@@ -9,6 +9,10 @@ global:
     repository: crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd
     # Chart 10.20.12 defaults to v3.6.6; pin the latest patch release.
     tag: "v3.6.7"
+  # Chart NetworkPolicies are on by default and render an allow-all argocd-server
+  # rule. Explicit policies live in apps/argocd-network-policy/ instead.
+  networkPolicy:
+    create: false
 
 controller:
   replicas: 1
