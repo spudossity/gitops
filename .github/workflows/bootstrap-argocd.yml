@@ -1,0 +1,144 @@
+# Bootstrap Argo CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      cluster_name:
+        description: AKS cluster name. Empty uses vars.AKS_CLUSTER_NAME, then aks-infra-dev.
+        required: false
+        type: string
+        default: ''
+      resource_group:
+        description: Resource group of the AKS cluster. Empty uses vars.AKS_RESOURCE_GROUP, then rg-infra-dev.
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: Render the chart and check cluster access only; change nothing.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: bootstrap-argocd-dev
+  cancel-in-progress: false
+
+env:
+  ARGOCD_CHART_VERSION: 10.20.12
+  ARGOCD_NAMESPACE: argocd
+
+jobs:
+  bootstrap:
+    name: Bootstrap Argo CD (dev)
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 20
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      CLUSTER_NAME: ${{ inputs.cluster_name || vars.AKS_CLUSTER_NAME || 'aks-infra-dev' }}
+      RESOURCE_GROUP: ${{ inputs.resource_group || vars.AKS_RESOURCE_GROUP || 'rg-infra-dev' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Check Azure OIDC configuration
+        run: |
+          missing=()
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing dev environment secrets: ${missing[*]}. See README.md (Required GitHub setup)."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure login (OIDC)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e  # v5.2.0
+
+      - name: Set up kubelogin
+        uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29  # v1.3
+
+      - name: Check cluster is reachable
+        run: |
+          if ! state=$(az aks show --resource-group "$RESOURCE_GROUP" --name "$CLUSTER_NAME" \
+              --query '[powerState.code, provisioningState]' -o tsv 2>&1); then
+            echo "::error::Cannot read AKS cluster $CLUSTER_NAME in $RESOURCE_GROUP: $state"
+            exit 1
+          fi
+          power=$(echo "$state" | cut -f1)
+          provisioning=$(echo "$state" | cut -f2)
+          echo "Cluster $CLUSTER_NAME: powerState=$power provisioningState=$provisioning"
+          if [ "$power" != "Running" ] || [ "$provisioning" != "Succeeded" ]; then
+            echo "::error::Cluster $CLUSTER_NAME is not Running/Succeeded. Start it (for example with the AKS schedule workflow in spudossity/infra) and re-run."
+            exit 1
+          fi
+
+      - name: Get cluster credentials
+        run: |
+          az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$CLUSTER_NAME" --overwrite-existing
+          # No-op for certificate kubeconfigs (local accounts); switches Entra exec auth to the az CLI login.
+          kubelogin convert-kubeconfig -l azurecli
+          kubectl version -o json | jq -r '.serverVersion.gitVersion // "server version unavailable"'
+
+      - name: Render Argo CD chart
+        run: |
+          helm repo add argo https://argoproj.github.io/argo-helm
+          helm template argocd argo/argo-cd \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --version "$ARGOCD_CHART_VERSION" \
+            -f bootstrap/argocd/values.yaml > "$RUNNER_TEMP/argocd-rendered.yaml"
+          echo "Rendered $(grep -c '^kind:' "$RUNNER_TEMP/argocd-rendered.yaml") resources"
+
+      - name: Dry run (server-side)
+        if: env.DRY_RUN == 'true'
+        run: |
+          kubectl get nodes
+          if kubectl get namespace "$ARGOCD_NAMESPACE" >/dev/null 2>&1; then
+            kubectl apply --dry-run=server --server-side --force-conflicts \
+              --namespace "$ARGOCD_NAMESPACE" -f "$RUNNER_TEMP/argocd-rendered.yaml" >/dev/null
+            echo "Server-side dry run of the rendered chart passed"
+            kubectl apply --dry-run=server -f clusters/dev/root-app.yaml
+          else
+            echo "Namespace $ARGOCD_NAMESPACE does not exist yet; skipped server-side dry run (rendered chart above is the check)"
+          fi
+          echo "Dry run complete; nothing changed"
+
+      - name: Install or upgrade Argo CD
+        if: env.DRY_RUN != 'true'
+        run: |
+          helm upgrade --install argocd argo/argo-cd \
+            --namespace "$ARGOCD_NAMESPACE" --create-namespace \
+            --version "$ARGOCD_CHART_VERSION" \
+            -f bootstrap/argocd/values.yaml \
+            --atomic --timeout 5m
+
+      - name: Apply root app-of-apps
+        if: env.DRY_RUN != 'true'
+        run: kubectl apply -f clusters/dev/root-app.yaml
+
+      - name: Show status
+        if: env.DRY_RUN != 'true'
+        run: |
+          kubectl -n "$ARGOCD_NAMESPACE" get pods
+          kubectl -n "$ARGOCD_NAMESPACE" get applications.argoproj.io
+          helm -n "$ARGOCD_NAMESPACE" list
+          echo "UI: kubectl port-forward svc/argocd-server -n argocd 8080:443"
