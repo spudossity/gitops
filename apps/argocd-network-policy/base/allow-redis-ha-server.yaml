@@ -1,0 +1,28 @@
+# redis-ha pod labels use app: redis-ha / redis-ha-haproxy (not the resource names).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-allow-redis-ha-server
+  namespace: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app: redis-ha
+      release: argocd
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: redis-ha
+              release: argocd
+        - podSelector:
+            matchLabels:
+              app: redis-ha-haproxy
+              release: argocd
+      ports:
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 26379
