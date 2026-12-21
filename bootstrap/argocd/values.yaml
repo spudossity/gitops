@@ -1,4 +1,4 @@
-# Non-HA Argo CD for the dev AKS cluster.
+# Argo CD for the 3-node dev AKS cluster.
 # Chart: argo/argo-cd 10.20.12 (chart appVersion v3.6.6).
 # Used by .github/workflows/bootstrap-argocd.yml and by the self-managed
 # Application in clusters/dev/apps/argocd.yaml.
@@ -8,26 +8,31 @@ global:
     # Chart 10.20.12 defaults to v3.6.6; pin the latest patch release.
     tag: "v3.6.7"
 
-# Single replica everywhere (chart defaults are already 1; stated for clarity).
 controller:
   replicas: 1
 server:
-  replicas: 1
+  replicas: 2
   service:
     # No Azure LoadBalancer / public IP. UI via kubectl port-forward.
     type: ClusterIP
   ingress:
     enabled: false
 repoServer:
-  replicas: 1
+  replicas: 2
 applicationSet:
-  replicas: 1
+  replicas: 2
 
-# Not needed for a single-cluster dev setup; saves memory on the one 8 GiB node.
+# Unused features; off to keep a smaller attack surface.
 dex:
   enabled: false
 notifications:
   enabled: false
 
 redis-ha:
-  enabled: false
+  enabled: true
+  haproxy:
+    deploymentStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 0
+        maxUnavailable: 1
