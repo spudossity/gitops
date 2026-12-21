@@ -49,6 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Azure login (OIDC)
+        id: login
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -66,6 +67,11 @@ jobs:
             local source="$1" target="$2" attempt delay
             local -a backoff=(10 30)
             for attempt in 1 2 3; do
+              # A tag that landed server-side on an earlier attempt counts as imported.
+              if [ "$attempt" -gt 1 ] && az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
+                echo "present $target (import completed server-side)"
+                return 0
+              fi
               if az acr import --name "$ACR_NAME" --source "$source" --image "$target" --only-show-errors -o none; then
                 return 0
               fi
@@ -75,6 +81,10 @@ jobs:
                 sleep "$delay"
               fi
             done
+            if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
+              echo "present $target (import completed server-side)"
+              return 0
+            fi
             return 1
           }
 
@@ -103,8 +113,13 @@ jobs:
           fi
 
       - name: Verify all allowlisted images exist in ACR
+        if: ${{ !cancelled() && steps.login.outcome == 'success' }}
         run: |
           set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/mirror-list.tsv" ]; then
+            python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+            python scripts/mirror-list.py mirror/images.yaml > "$RUNNER_TEMP/mirror-list.tsv"
+          fi
           missing=0
           while IFS=$'\t' read -r _ target; do
             if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
