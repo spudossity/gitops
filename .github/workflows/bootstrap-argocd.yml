@@ -81,13 +81,12 @@ jobs:
 
       - name: Check cluster is reachable
         run: |
-          if ! state=$(az aks show --resource-group "$RESOURCE_GROUP" --name "$CLUSTER_NAME" \
-              --query '[powerState.code, provisioningState]' -o tsv 2>&1); then
+          if ! state=$(az aks show --resource-group "$RESOURCE_GROUP" --name "$CLUSTER_NAME" -o json 2>&1); then
             echo "::error::Cannot read AKS cluster $CLUSTER_NAME in $RESOURCE_GROUP: $state"
             exit 1
           fi
-          power=$(echo "$state" | cut -f1)
-          provisioning=$(echo "$state" | cut -f2)
+          power=$(jq -r '.powerState.code // empty' <<<"$state")
+          provisioning=$(jq -r '.provisioningState // empty' <<<"$state")
           echo "Cluster $CLUSTER_NAME: powerState=$power provisioningState=$provisioning"
           if [ "$power" != "Running" ] || [ "$provisioning" != "Succeeded" ]; then
             echo "::error::Cluster $CLUSTER_NAME is not Running/Succeeded. Start it (for example with the AKS schedule workflow in spudossity/infra) and re-run."
