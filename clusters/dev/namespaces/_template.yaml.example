@@ -1,0 +1,10 @@
+# Reference workload Namespace. Copy to <app>.yaml (the app directory name under workloads/)
+# and commit it here; dev-namespaces syncs this directory. Argo CD ignores .example files.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: template-app
+  labels:
+    spudossity.io/domain: workloads
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false

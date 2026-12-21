@@ -1,5 +1,5 @@
-"""Validate Argo CD Application and AppProject manifests against the CRD schemas
-shipped in the rendered argo-cd chart, and enforce AppProject policy invariants.
+"""Validate Argo CD Application, ApplicationSet and AppProject manifests against the
+CRD schemas shipped in the rendered argo-cd chart, and enforce AppProject policy invariants.
 
 Usage: validate-applications.py <rendered-chart.yaml> <manifest.yaml>...
 """
@@ -11,13 +11,13 @@ import sys
 import jsonschema
 import yaml
 
+CRDS = ("applications.argoproj.io", "applicationsets.argoproj.io", "appprojects.argoproj.io")
 PRUNE_FALSE = "argocd.argoproj.io/sync-options"
+GITOPS_REPO = "https://github.com/spudossity/gitops.git"
 IN_CLUSTER = "https://kubernetes.default.svc"
 APPS_DENIED_REPOS = (
     "https://github.com/attacker/evil.git",
     "https://evil.example/helm-charts",
-    "https://github.com/spudossity/gitops.git",
-    "https://github.com/spudossity/gitops",
     "https://github.com/spudossity/infra.git",
     "https://github.com/spudossity/infra",
 )
@@ -91,9 +91,9 @@ def main():
     for doc in yaml.safe_load_all(open(rendered)):
         if doc and doc.get("kind") == "CustomResourceDefinition":
             name = doc["metadata"]["name"]
-            if name in ("applications.argoproj.io", "appprojects.argoproj.io"):
+            if name in CRDS:
                 schemas[name] = doc["spec"]["versions"][-1]["schema"]["openAPIV3Schema"]
-    for name in ("applications.argoproj.io", "appprojects.argoproj.io"):
+    for name in CRDS:
         assert name in schemas, f"{name} CRD not found in rendered chart"
     validators = {k: jsonschema.Draft7Validator(v) for k, v in schemas.items()}
 
@@ -104,14 +104,18 @@ def main():
         failed = True
         print(f"::error file={path}::{msg}")
 
-    apps, projects = [], {}
+    apps, projects, appsets = [], {}, []
     paths = sorted({p for m in manifests for p in glob.glob(m)})
     for path in paths:
         for doc in yaml.safe_load_all(open(path)):
             if not doc:
                 continue
             kind = doc.get("kind")
-            crd = {"Application": "applications.argoproj.io", "AppProject": "appprojects.argoproj.io"}.get(kind)
+            crd = {
+                "Application": "applications.argoproj.io",
+                "ApplicationSet": "applicationsets.argoproj.io",
+                "AppProject": "appprojects.argoproj.io",
+            }.get(kind)
             if not crd:
                 continue
             errors = sorted(validators[crd].iter_errors(doc), key=lambda e: list(e.path))
@@ -122,6 +126,8 @@ def main():
                 print(f"ok {path}: {kind}/{name}")
             if kind == "Application":
                 apps.append((path, doc))
+            elif kind == "ApplicationSet":
+                appsets.append((path, doc))
             elif name in projects:
                 error(path, f"duplicate AppProject {name}")
             else:
@@ -193,8 +199,48 @@ def main():
             error(path, f"Application/{name}: destination {dest.get('server') or dest.get('name')} namespace {ns} "
                         f"is not permitted by AppProject/{project}")
 
-    print(f"checked {len(apps)} Application and {len(projects)} AppProject manifest(s)")
+    check_appsets(appsets, projects, error)
+
+    print(f"checked {len(apps)} Application, {len(appsets)} ApplicationSet and {len(projects)} AppProject manifest(s)")
     return 1 if failed or not apps else 0
+
+
+def check_appsets(appsets, projects, error):
+    """ApplicationSets that generate project apps Applications must only scan workloads/*."""
+    for path, doc in appsets:
+        name = doc.get("metadata", {}).get("name")
+        spec = doc.get("spec", {})
+        template_spec = (spec.get("template") or {}).get("spec") or {}
+        generators = spec.get("generators") or []
+        dirs = [d for g in generators for d in (g.get("git") or {}).get("directories") or []]
+        scans_workloads = any(str(d.get("path", "")).startswith("workloads/") and not d.get("exclude") for d in dirs)
+        if template_spec.get("project") != "apps" and not scans_workloads:
+            continue
+        if template_spec.get("project") != "apps":
+            error(path, f"ApplicationSet/{name} scans workloads/ but template spec.project is not apps")
+        if "apps" in projects and not source_permitted(
+            projects["apps"][1].get("spec", {}).get("sourceRepos"), GITOPS_REPO
+        ):
+            error(path, f"ApplicationSet/{name}: repo {GITOPS_REPO} is not permitted by AppProject/apps")
+        if not generators or any("git" not in g for g in generators):
+            error(path, f"ApplicationSet/{name} must use only git generators")
+        for g in generators:
+            git = g.get("git") or {}
+            if normalize(git.get("repoURL", "")) != normalize(GITOPS_REPO):
+                error(path, f"ApplicationSet/{name} git generator repoURL must be {GITOPS_REPO}")
+            if not git.get("directories"):
+                error(path, f"ApplicationSet/{name} git generator must select directories")
+        included = [d for d in dirs if not d.get("exclude")]
+        excluded = [str(d.get("path", "")) for d in dirs if d.get("exclude")]
+        if not included:
+            error(path, f"ApplicationSet/{name} must include a workloads/ directory")
+        for d in included:
+            if not str(d.get("path", "")).startswith("workloads/"):
+                error(path, f"ApplicationSet/{name} directory {d.get('path')!r} must be under workloads/ "
+                            "(never apps/ or clusters/)")
+        if not any(fnmatch.fnmatchcase("workloads/_template/overlays/dev", p) for p in excluded):
+            error(path, f"ApplicationSet/{name} must exclude workloads/_template")
+
 
 
 if __name__ == "__main__":

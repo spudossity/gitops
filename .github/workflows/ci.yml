@@ -131,6 +131,27 @@ jobs:
           done < <(git ls-files '*kustomization.yaml' '*kustomization.yml' '*Kustomization')
           python scripts/check-image-mirror.py mirror/images.yaml "${inputs[@]}"
 
+      - name: Check workload image rule rejects unpinned or external images
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          work="$RUNNER_TEMP/workload-image-negatives"
+          for image in \
+            crspudossity.azurecr.io/apps/template-app:latest \
+            crspudossity.azurecr.io/apps/template-app \
+            docker.io/library/nginx:1.27.0 \
+            ghcr.io/spudossity/template-app:0.1.0; do
+            rm -rf "$work"
+            mkdir -p "$work/workloads"
+            cp -r workloads/_template "$work/workloads/negative"
+            sed -i '/^images:/,$d' "$work/workloads/negative/overlays/dev/kustomization.yaml"
+            sed -i "s|image: .*|image: $image|" "$work/workloads/negative/base/deployment.yaml"
+            if python scripts/check-image-mirror.py mirror/images.yaml "$work/workloads/negative/overlays/dev"; then
+              echo "::error::check-image-mirror.py accepted workload image $image"
+              exit 1
+            fi
+            echo "rejected as expected: $image"
+          done
+
       - name: Validate Argo CD Applications and AppProjects
         run: |
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5 jsonschema==4.26.0

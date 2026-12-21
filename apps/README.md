@@ -11,4 +11,4 @@ Each app is deployed by an Argo CD `Application` in `clusters/dev/apps/` that po
 
 This repository is public. Never commit secrets, tokens, kubeconfigs, or passwords. App secrets will come from the cluster (for example Key Vault via workload identity), not from Git.
 
-No workloads yet.
+Platform add-ons live here. Workload apps (project `apps`) live in `workloads/`; see `workloads/README.md`.
