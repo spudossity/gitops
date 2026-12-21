@@ -27,6 +27,7 @@ metadata:
   name: gatekeeper-controller-manager
   namespace: gatekeeper-system
 spec:
+  replicas: 1
   template:
     spec:
       containers:
@@ -90,3 +91,10 @@ webhooks:
             - kube-system
             - kube-public
             - kube-node-lease
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gatekeeper-controller-manager
+  namespace: gatekeeper-system
+$patch: delete
