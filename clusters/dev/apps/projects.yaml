@@ -1,0 +1,21 @@
+# Keeps the AppProjects in clusters/dev/projects/ GitOps-reconciled. Synced before other apps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dev-projects
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/spudossity/gitops.git
+    targetRevision: main
+    path: clusters/dev/projects
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,38 @@
+# Restricted project for workload apps: spudossity/* repos except gitops and infra,
+# workload namespaces only, no cluster-scoped resources.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Workload apps from spudossity repositories (excluding gitops and infra).
+  sourceRepos:
+    - 'https://github.com/spudossity/*'
+    - '!https://github.com/spudossity/gitops.git'
+    - '!https://github.com/spudossity/gitops'
+    - '!https://github.com/spudossity/infra.git'
+    - '!https://github.com/spudossity/infra'
+  destinations:
+    - namespace: '!kube-*'
+      server: '*'
+    - namespace: '!default'
+      server: '*'
+    - namespace: '!argocd'
+      server: '*'
+    - namespace: '!gatekeeper-system'
+      server: '*'
+    - namespace: '!cert-manager'
+      server: '*'
+    - namespace: '!opentelemetry-operator-system'
+      server: '*'
+    - namespace: '!observability'
+      server: '*'
+    - namespace: '*'
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: argoproj.io
+      kind: '*'

@@ -1,0 +1,18 @@
+# Locked-down default project (deny all). Use platform or apps.
+# Prune=false: if default were deleted, argocd-server would recreate it permissive on restart.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: Locked-down default project (deny all). Use platform or apps.
+  sourceRepos: []
+  sourceNamespaces: []
+  destinations: []
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: '*'
+      kind: '*'
