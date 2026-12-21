@@ -60,7 +60,26 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
           python scripts/mirror-list.py mirror/images.yaml > "$RUNNER_TEMP/mirror-list.tsv"
-          imported=0; skipped=0
+
+          # 3 attempts per image, waiting 10s then 30s between attempts.
+          import_with_retry() {
+            local source="$1" target="$2" attempt delay
+            local -a backoff=(10 30)
+            for attempt in 1 2 3; do
+              if az acr import --name "$ACR_NAME" --source "$source" --image "$target" --only-show-errors -o none; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                delay="${backoff[$((attempt - 1))]}"
+                echo "retry  $target (attempt $attempt failed; waiting ${delay}s)"
+                sleep "$delay"
+              fi
+            done
+            return 1
+          }
+
+          imported=0; skipped=0; failed=0
+          failed_targets=()
           while IFS=$'\t' read -r source target; do
             if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
               echo "skip   $target (already present)"
@@ -68,10 +87,20 @@ jobs:
               continue
             fi
             echo "import $source -> $ACR_NAME.azurecr.io/$target"
-            az acr import --name "$ACR_NAME" --source "$source" --image "$target" --only-show-errors -o none
-            imported=$((imported + 1))
+            if import_with_retry "$source" "$target"; then
+              imported=$((imported + 1))
+            else
+              echo "::error::Failed to import $source -> $ACR_NAME.azurecr.io/$target after 3 attempts"
+              failed=$((failed + 1))
+              failed_targets+=("$target")
+            fi
           done < "$RUNNER_TEMP/mirror-list.tsv"
-          echo "Imported $imported, skipped $skipped"
+
+          echo "Imported $imported, skipped $skipped, failed $failed"
+          if [ "$failed" -gt 0 ]; then
+            echo "::error::Failed targets: ${failed_targets[*]}"
+            exit 1
+          fi
 
       - name: Verify all allowlisted images exist in ACR
         run: |
