@@ -90,6 +90,13 @@ jobs:
           done < <(git ls-files '*kustomization.yaml' '*kustomization.yml' '*Kustomization')
           [ "$found" = 1 ] || echo "No kustomization files; skipped"
 
+      - name: Check Gatekeeper safety settings
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          kubectl kustomize apps/gatekeeper/overlays/dev > "$RUNNER_TEMP/gatekeeper-rendered.yaml"
+          kubectl kustomize apps/gatekeeper-policies/overlays/dev > "$RUNNER_TEMP/gatekeeper-policies-rendered.yaml"
+          python scripts/check-gatekeeper.py "$RUNNER_TEMP/gatekeeper-rendered.yaml" "$RUNNER_TEMP/gatekeeper-policies-rendered.yaml"
+
       - name: Lint workflows with actionlint
         run: |
           curl -sSfL -o "$RUNNER_TEMP/actionlint.tgz" \
