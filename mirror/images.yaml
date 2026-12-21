@@ -1,0 +1,16 @@
+# Allowlist of platform images mirrored into crspudossity.azurecr.io.
+# Each entry is imported by .github/workflows/mirror-images.yml as:
+#   az acr import --name crspudossity --source <source> --image <target>
+# Naming: target = mirror/<upstream-registry>/<repository>:<pinned-tag>
+# Images without a registry in their upstream name are Docker Hub (docker.io).
+registry: crspudossity.azurecr.io
+images:
+  - source: quay.io/argoproj/argocd:v3.6.7
+    target: mirror/quay.io/argoproj/argocd:v3.6.7
+  - source: ecr-public.aws.com/docker/library/redis:8.6.4-alpine
+    target: mirror/ecr-public.aws.com/docker/library/redis:8.6.4-alpine
+  - source: ecr-public.aws.com/docker/library/haproxy:3.3.10-alpine
+    target: mirror/ecr-public.aws.com/docker/library/haproxy:3.3.10-alpine
+  # redis-ha helm test hook (argocd-redis-ha-configmap-test)
+  - source: docker.io/koalaman/shellcheck:v0.11.0
+    target: mirror/docker.io/koalaman/shellcheck:v0.11.0

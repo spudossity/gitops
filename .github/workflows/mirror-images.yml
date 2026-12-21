@@ -1,0 +1,88 @@
+# Mirror platform images into crspudossity.azurecr.io
+# Imports every image in mirror/images.yaml that is not already present.
+# Requires the dev OIDC identity to hold "Container Registry Data Importer and
+# Data Reader" on crspudossity (spudossity/infra#33).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - mirror/images.yaml
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mirror-images
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: crspudossity
+
+jobs:
+  mirror:
+    name: Mirror images to ACR
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 20
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - name: Check Azure OIDC configuration
+        run: |
+          missing=()
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing dev environment secrets: ${missing[*]}. See README.md (Required GitHub setup)."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure login (OIDC)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Import missing images
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          python scripts/mirror-list.py mirror/images.yaml > "$RUNNER_TEMP/mirror-list.tsv"
+          imported=0; skipped=0
+          while IFS=$'\t' read -r source target; do
+            if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
+              echo "skip   $target (already present)"
+              skipped=$((skipped + 1))
+              continue
+            fi
+            echo "import $source -> $ACR_NAME.azurecr.io/$target"
+            az acr import --name "$ACR_NAME" --source "$source" --image "$target" --only-show-errors -o none
+            imported=$((imported + 1))
+          done < "$RUNNER_TEMP/mirror-list.tsv"
+          echo "Imported $imported, skipped $skipped"
+
+      - name: Verify all allowlisted images exist in ACR
+        run: |
+          set -euo pipefail
+          missing=0
+          while IFS=$'\t' read -r _ target; do
+            if az acr repository show --name "$ACR_NAME" --image "$target" --only-show-errors -o none 2>/dev/null; then
+              echo "present $ACR_NAME.azurecr.io/$target"
+            else
+              echo "::error::$ACR_NAME.azurecr.io/$target is missing after import"
+              missing=1
+            fi
+          done < "$RUNNER_TEMP/mirror-list.tsv"
+          exit "$missing"
