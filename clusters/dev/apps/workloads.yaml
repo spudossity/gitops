@@ -1,0 +1,44 @@
+# Generates one Application (project: apps) per workloads/<app>/overlays/dev directory.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-workloads
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=error
+  generators:
+    - git:
+        repoURL: https://github.com/spudossity/gitops.git
+        revision: main
+        directories:
+          - path: workloads/*/overlays/dev
+          - path: workloads/_template/**
+            exclude: true
+  template:
+    metadata:
+      name: 'dev-{{index .path.segments 1}}'
+      namespace: argocd
+      labels:
+        spudossity.io/domain: workloads
+        spudossity.io/alerts: enabled
+      annotations:
+        argocd.argoproj.io/sync-wave: "5"
+    spec:
+      project: apps
+      source:
+        repoURL: https://github.com/spudossity/gitops.git
+        targetRevision: main
+        path: '{{.path.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{index .path.segments 1}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true

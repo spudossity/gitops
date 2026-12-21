@@ -1,0 +1,27 @@
+# Workload Namespaces, created ahead of the workloads themselves (project apps cannot create namespaces).
+# Pruning is disabled so removing an app never deletes its namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dev-namespaces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/spudossity/gitops.git
+    targetRevision: main
+    path: clusters/dev/namespaces
+    directory:
+      exclude: '*.example'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - Prune=false

@@ -1,17 +1,26 @@
-"""Fail if rendered manifests pull images from outside the ACR mirror allowlist.
+"""Fail if rendered manifests pull images from outside the allowed ACR paths.
 
-Every container image in the rendered argo-cd chart and in every Kustomize
-build must start with <registry>/mirror/ and be listed in mirror/images.yaml.
+Platform inputs (the rendered argo-cd chart and every Kustomize build outside
+workloads/) must pull <registry>/mirror/ images listed in mirror/images.yaml.
+Workload Kustomize builds (under workloads/) must pull first-party images
+<registry>/apps/<name>:<pinned-tag>: no :latest, no untagged or digest-only
+references, and no other registry or repository path.
 
 Usage: check-image-mirror.py <mirror/images.yaml> <rendered.yaml|kustomize-dir>...
 """
 import os
+import re
 import subprocess
 import sys
 
 import yaml
 
 MIRROR_PREFIX_PATH = "mirror/"
+WORKLOADS_DIR = "workloads"
+WORKLOAD_IMAGE = re.compile(
+    r"^(?P<registry>[^/]+)/apps/[a-z0-9]+(?:[._-][a-z0-9]+)*"
+    r"(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*:(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$"
+)
 
 
 def container_images(node):
@@ -39,6 +48,20 @@ def render(path):
         return f.read()
 
 
+def is_workload(path):
+    parts = os.path.normpath(path).split(os.sep)
+    return os.path.isdir(path) and WORKLOADS_DIR in parts
+
+
+def workload_image_error(image, registry):
+    match = WORKLOAD_IMAGE.match(image)
+    if not match or match.group("registry") != registry:
+        return f"image {image} is not a pinned {registry}/apps/<name>:<tag> reference"
+    if match.group("tag") == "latest":
+        return f"image {image} uses the :latest tag"
+    return None
+
+
 def main():
     allowlist_path, *inputs = sys.argv[1:]
     with open(allowlist_path) as f:
@@ -50,17 +73,23 @@ def main():
     failed = False
     checked = 0
     for path in inputs:
+        workload = is_workload(path)
         images = sorted({img for doc in load_docs(render(path)) for img in container_images(doc)})
         if not images and not os.path.isdir(path):
             print(f"::error file={path}::no container images found in rendered output")
             failed = True
         for image in images:
             checked += 1
-            if not image.startswith(prefix):
-                print(f"::error file={path}::image {image} is not pulled from {prefix}")
-                failed = True
+            if workload:
+                problem = workload_image_error(image, registry)
+            elif not image.startswith(prefix):
+                problem = f"image {image} is not pulled from {prefix}"
             elif image not in allowed:
-                print(f"::error file={path}::image {image} is not declared in {allowlist_path}")
+                problem = f"image {image} is not declared in {allowlist_path}"
+            else:
+                problem = None
+            if problem:
+                print(f"::error file={path}::{problem}")
                 failed = True
             else:
                 print(f"ok {path}: {image}")
