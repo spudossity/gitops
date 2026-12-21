@@ -4,3 +4,21 @@ resources:
   - ../../base
 patches:
   - path: webhook-safe-patch.yaml
+  - path: exempt-namespace-audit-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: gatekeeper-audit
+  - path: exempt-namespace-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: gatekeeper-audit
+  - path: exempt-namespace-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: gatekeeper-controller-manager

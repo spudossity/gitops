@@ -1,0 +1,9 @@
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --exempt-namespace=kube-system
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --exempt-namespace=kube-public
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --exempt-namespace=kube-node-lease
