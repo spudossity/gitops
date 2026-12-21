@@ -28,7 +28,65 @@ applicationSet:
 dex:
   enabled: false
 notifications:
-  enabled: false
+  enabled: true
+  cm:
+    create: true
+  secret:
+    create: false
+    name: argocd-notifications-secret
+  clusterRoleRules:
+    enabled: false
+  notifiers:
+    service.webhook.lead-engineer: |
+      url: $lead-engineer-webhook-url
+      headers:
+        - name: Content-Type
+          value: application/json
+        - name: Authorization
+          value: Bearer $lead-engineer-webhook-token
+  triggers:
+    trigger.on-sync-failed: |
+      - when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+        oncePer: app.status.operationState.finishedAt
+        send:
+          - lead-engineer-alert
+    trigger.on-health-degraded: |
+      - when: app.status.health.status == 'Degraded' and (app.status.health.lastTransitionTime == nil or time.Now().Sub(time.Parse(app.status.health.lastTransitionTime)).Minutes() >= 5)
+        oncePer: app.status.sync.revision
+        send:
+          - lead-engineer-alert
+    trigger.on-progressing-stuck: |
+      - when: app.status.health.status == 'Progressing' and app.status.operationState != nil and app.status.operationState.startedAt != nil and time.Now().Sub(time.Parse(app.status.operationState.startedAt)).Minutes() >= 15
+        oncePer: app.status.operationState.startedAt
+        send:
+          - lead-engineer-alert
+  templates:
+    template.lead-engineer-alert: |
+      webhook:
+        lead-engineer:
+          method: POST
+          body: |
+            {
+              "source": "argocd-notifications",
+              "cluster": "aks-infra-dev",
+              "event": "{{ if and .app.status.operationState (or (eq .app.status.operationState.phase "Error") (eq .app.status.operationState.phase "Failed")) }}sync-failed{{ else if eq .app.status.health.status "Degraded" }}degraded{{ else }}progressing-stuck{{ end }}",
+              "app": {{ .app.metadata.name | toJson }},
+              "project": {{ .app.spec.project | toJson }},
+              "namespace": {{ .app.spec.destination.namespace | toJson }},
+              "healthStatus": {{ .app.status.health.status | toJson }},
+              "syncStatus": {{ .app.status.sync.status | toJson }},
+              "operationPhase": {{ with .app.status.operationState }}{{ .phase | toJson }}{{ else }}null{{ end }},
+              "operationMessage": {{ with .app.status.operationState }}{{ .message | toJson }}{{ else }}null{{ end }},
+              "revision": {{ with .app.status.sync.revision }}{{ . | toJson }}{{ else }}null{{ end }}
+            }
+  subscriptions:
+    - recipients:
+        - webhook:lead-engineer
+      selector: spudossity.io/alerts!=disabled
+      triggers:
+        - on-sync-failed
+        - on-health-degraded
+        - on-progressing-stuck
 
 # Only used when redis-ha is disabled; kept mirrored for consistency.
 redis:

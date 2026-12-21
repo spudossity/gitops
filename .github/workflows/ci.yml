@@ -51,11 +51,30 @@ jobs:
           if grep -Eq '^[[:space:]]*type:[[:space:]]*(LoadBalancer|NodePort)' "$RUNNER_TEMP/argocd-rendered.yaml"; then
             echo "::error::Rendered chart exposes a LoadBalancer or NodePort service"; fail=1
           fi
-          for component in dex-server notifications-controller; do
-            if grep -Eq "app.kubernetes.io/name: argocd-$component$" "$RUNNER_TEMP/argocd-rendered.yaml"; then
-              echo "::error::Rendered chart still includes $component"; fail=1
-            fi
-          done
+          if grep -Eq "app.kubernetes.io/name: argocd-dex-server$" "$RUNNER_TEMP/argocd-rendered.yaml"; then
+            echo "::error::Rendered chart still includes dex-server"; fail=1
+          fi
+          if ! python - "$RUNNER_TEMP/argocd-rendered.yaml" <<'PY'
+          import sys
+
+          import yaml
+
+          with open(sys.argv[1]) as f:
+              docs = [doc for doc in yaml.safe_load_all(f) if doc]
+          rendered = {(doc.get("kind"), doc.get("metadata", {}).get("name")) for doc in docs}
+          failed = False
+          for required in [("Deployment", "argocd-notifications-controller"), ("ConfigMap", "argocd-notifications-cm")]:
+              if required not in rendered:
+                  print(f"::error::Rendered chart is missing {required[0]} {required[1]}")
+                  failed = True
+          if ("Secret", "argocd-notifications-secret") in rendered:
+              print("::error::Rendered chart includes Secret argocd-notifications-secret; it must be created out-of-band")
+              failed = True
+          sys.exit(1 if failed else 0)
+          PY
+          then
+            fail=1
+          fi
           argocd_images=$(grep -E '^[[:space:]]*image:' "$RUNNER_TEMP/argocd-rendered.yaml" | grep -F 'crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd' || true)
           if [ -z "$argocd_images" ]; then
             echo "::error::No rendered Argo CD images use crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd"; fail=1
