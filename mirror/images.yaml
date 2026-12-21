@@ -14,3 +14,5 @@ images:
   # redis-ha helm test hook (argocd-redis-ha-configmap-test)
   - source: mirror.gcr.io/koalaman/shellcheck:v0.11.0
     target: mirror/mirror.gcr.io/koalaman/shellcheck:v0.11.0
+  - source: mirror.gcr.io/openpolicyagent/gatekeeper:v3.24.0
+    target: mirror/mirror.gcr.io/openpolicyagent/gatekeeper:v3.24.0
