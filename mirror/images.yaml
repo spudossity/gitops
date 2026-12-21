@@ -16,3 +16,15 @@ images:
     target: mirror/mirror.gcr.io/koalaman/shellcheck:v0.11.0
   - source: mirror.gcr.io/openpolicyagent/gatekeeper:v3.24.0
     target: mirror/mirror.gcr.io/openpolicyagent/gatekeeper:v3.24.0
+  - source: quay.io/jetstack/cert-manager-controller:v1.22.0
+    target: mirror/quay.io/jetstack/cert-manager-controller:v1.22.0
+  - source: quay.io/jetstack/cert-manager-cainjector:v1.22.0
+    target: mirror/quay.io/jetstack/cert-manager-cainjector:v1.22.0
+  - source: quay.io/jetstack/cert-manager-webhook:v1.22.0
+    target: mirror/quay.io/jetstack/cert-manager-webhook:v1.22.0
+  - source: ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.165.0
+    target: mirror/ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.165.0
+  - source: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+    target: mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+  - source: mirror.gcr.io/grafana/otel-lgtm:0.44.0
+    target: mirror/mirror.gcr.io/grafana/otel-lgtm:0.44.0

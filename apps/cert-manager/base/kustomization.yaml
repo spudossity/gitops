@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml  # v1.22.0
+images:
+  - name: quay.io/jetstack/cert-manager-controller
+    newName: crspudossity.azurecr.io/mirror/quay.io/jetstack/cert-manager-controller
+    newTag: v1.22.0
+  - name: quay.io/jetstack/cert-manager-cainjector
+    newName: crspudossity.azurecr.io/mirror/quay.io/jetstack/cert-manager-cainjector
+    newTag: v1.22.0
+  - name: quay.io/jetstack/cert-manager-webhook
+    newName: crspudossity.azurecr.io/mirror/quay.io/jetstack/cert-manager-webhook
+    newTag: v1.22.0
+patches:
+  - path: patches/webhook-safe.yaml
+  - path: patches/leader-election-namespace.yaml
+    target:
+      kind: (Role|RoleBinding)
+      name: "cert-manager.*:leaderelection"
+  - path: patches/leader-election-args.yaml
+    target:
+      kind: Deployment
+      name: cert-manager
+  - path: patches/leader-election-args-cainjector.yaml
+    target:
+      kind: Deployment
+      name: cert-manager-cainjector
