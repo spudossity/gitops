@@ -12,7 +12,16 @@ import jsonschema
 import yaml
 
 PRUNE_FALSE = "argocd.argoproj.io/sync-options"
-GITOPS_URLS = ("https://github.com/spudossity/gitops.git", "https://github.com/spudossity/gitops")
+IN_CLUSTER = "https://kubernetes.default.svc"
+APPS_DENIED_REPOS = (
+    "https://github.com/attacker/evil.git",
+    "https://evil.example/helm-charts",
+    "https://github.com/spudossity/gitops.git",
+    "https://github.com/spudossity/gitops",
+    "https://github.com/spudossity/infra.git",
+    "https://github.com/spudossity/infra",
+)
+APPS_UNKNOWN_SERVERS = ("https://other-cluster.example.com", "https://untrusted.example.com")
 
 
 def normalize(url):
@@ -132,22 +141,33 @@ def main():
         if not has_prune_false(doc):
             error(path, "AppProject/default must set argocd.argoproj.io/sync-options: Prune=false")
 
-    # apps must not reach cluster scope, gitops, or any platform namespace.
+    # apps must not reach cluster scope, external/platform repos, other clusters, or platform namespaces.
     if "apps" in projects:
         path, doc = projects["apps"]
         spec = doc.get("spec", {})
         if spec.get("clusterResourceWhitelist"):
             error(path, "AppProject/apps spec.clusterResourceWhitelist must be empty")
-        for url in GITOPS_URLS:
-            if source_permitted(spec.get("sourceRepos"), url):
+        repos = spec.get("sourceRepos") or []
+        for repo in repos:
+            if repo.startswith("!") or any(c in repo for c in "*?"):
+                error(path, f"AppProject/apps sourceRepos entry {repo!r} must be an explicit repo URL "
+                            "(no '!' negations or wildcards)")
+        for url in APPS_DENIED_REPOS:
+            if source_permitted(repos, url):
                 error(path, f"AppProject/apps must deny source repo {url}")
+        apps_dests = spec.get("destinations") or []
+        for d in apps_dests:
+            if d.get("server") != IN_CLUSTER:
+                error(path, f"AppProject/apps destination {d} must set server: {IN_CLUSTER}")
+        for server in APPS_UNKNOWN_SERVERS:
+            if destination_permitted(apps_dests, server, "", "workloads"):
+                error(path, f"AppProject/apps must deny unknown cluster server {server}")
         if "platform" in projects:
-            apps_dests = spec.get("destinations")
             for d in projects["platform"][1].get("spec", {}).get("destinations") or []:
                 ns = d.get("namespace", "")
                 if not ns or "*" in ns or "?" in ns or ns.startswith("!"):
                     continue
-                server = d.get("server") or "https://kubernetes.default.svc"
+                server = d.get("server") or IN_CLUSTER
                 if destination_permitted(apps_dests, server, d.get("name", ""), ns):
                     error(path, f"AppProject/apps must deny platform namespace {ns}")
 
