@@ -9,7 +9,6 @@ permissions:
   contents: read
 
 env:
-  ARGOCD_CHART_VERSION: 10.20.12
   ACTIONLINT_VERSION: 1.7.12
   ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 
@@ -36,6 +35,40 @@ jobs:
           mapfile -t files < <(git ls-files '*.yaml' '*.yml')
           echo "Linting ${#files[@]} YAML files"
           yamllint --strict -d '{extends: default, rules: {document-start: disable, line-length: disable, truthy: disable}}' "${files[@]}"
+
+      - name: Resolve Argo CD versions
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          versions=$(python - <<'PY'
+          import yaml
+
+
+          def version(value, source):
+              if isinstance(value, str):
+                  value = value.strip()
+                  if value and not any(c.isspace() for c in value):
+                      return value
+              raise SystemExit(f"::error::{source} must be a non-empty string with no whitespace")
+
+
+          with open("clusters/dev/apps/argocd.yaml") as f:
+              app = yaml.safe_load(f)
+          sources = [s for s in app["spec"].get("sources", []) if s.get("chart") == "argo-cd"]
+          if len(sources) != 1:
+              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/dev/apps/argocd.yaml")
+          with open("bootstrap/argocd/values.yaml") as f:
+              values = yaml.safe_load(f) or {}
+          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/dev/apps/argocd.yaml"))
+          print(version(((values.get("global") or {}).get("image") or {}).get("tag"), "global.image.tag in bootstrap/argocd/values.yaml"))
+          PY
+          )
+          mapfile -t versions <<<"$versions"
+          {
+            echo "ARGOCD_CHART_VERSION=${versions[0]}"
+            echo "ARGOCD_IMAGE_TAG=${versions[1]}"
+          } >> "$GITHUB_ENV"
+          echo "Argo CD chart version: ${versions[0]}"
+          echo "Argo CD image tag: ${versions[1]}"
 
       - name: Render Argo CD chart and check exposure
         run: |
@@ -78,8 +111,12 @@ jobs:
           argocd_images=$(grep -E '^[[:space:]]*image:' "$RUNNER_TEMP/argocd-rendered.yaml" | grep -F 'crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd' || true)
           if [ -z "$argocd_images" ]; then
             echo "::error::No rendered Argo CD images use crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd"; fail=1
-          elif grep -vq ':v3.6.7$' <<<"$argocd_images"; then
-            echo "::error::Rendered Argo CD images are not all v3.6.7"; fail=1
+          else
+            while IFS= read -r image; do
+              if [[ "$image" != *":$ARGOCD_IMAGE_TAG" ]]; then
+                echo "::error::Rendered Argo CD image is not tagged $ARGOCD_IMAGE_TAG: $image"; fail=1
+              fi
+            done <<<"$argocd_images"
           fi
           grep -E '^kind:' "$RUNNER_TEMP/argocd-rendered.yaml" | sort | uniq -c
           exit "$fail"

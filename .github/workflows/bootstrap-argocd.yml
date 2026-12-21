@@ -1,4 +1,4 @@
-# Bootstrap Argo CD
+name: Bootstrap Argo CD
 
 on:
   workflow_dispatch:
@@ -28,7 +28,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  ARGOCD_CHART_VERSION: 10.20.12
   ARGOCD_NAMESPACE: argocd
 
 jobs:
@@ -110,6 +109,32 @@ jobs:
             echo "self_managed=false" >> "$GITHUB_OUTPUT"
             echo "Application argocd not found in $ARGOCD_NAMESPACE: fresh-cluster bootstrap; running Helm"
           fi
+
+      - name: Resolve Argo CD chart version
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          version=$(python - <<'PY'
+          import yaml
+
+
+          def version(value, source):
+              if isinstance(value, str):
+                  value = value.strip()
+                  if value and not any(c.isspace() for c in value):
+                      return value
+              raise SystemExit(f"::error::{source} must be a non-empty string with no whitespace")
+
+
+          with open("clusters/dev/apps/argocd.yaml") as f:
+              app = yaml.safe_load(f)
+          sources = [s for s in app["spec"].get("sources", []) if s.get("chart") == "argo-cd"]
+          if len(sources) != 1:
+              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/dev/apps/argocd.yaml")
+          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/dev/apps/argocd.yaml"))
+          PY
+          )
+          echo "ARGOCD_CHART_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Argo CD chart version: $version"
 
       - name: Render Argo CD chart
         if: steps.self_managed.outputs.self_managed != 'true'
