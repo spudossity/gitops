@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://raw.githubusercontent.com/open-policy-agent/gatekeeper/v3.24.0/deploy/gatekeeper.yaml
+  - https://raw.githubusercontent.com/open-policy-agent/gatekeeper/bc757938903e3e17ec1f9a9b0d90515c8ea763f8/deploy/gatekeeper.yaml  # v3.24.0
 images:
   - name: openpolicyagent/gatekeeper
     newName: crspudossity.azurecr.io/mirror/mirror.gcr.io/openpolicyagent/gatekeeper
