@@ -126,7 +126,7 @@ redis-ha:
   haproxy:
     image:
       repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/library/haproxy
-      tag: 3.3.10-alpine
+      tag: 3.5.0-alpine
     deploymentStrategy:
       type: RollingUpdate
       rollingUpdate:
