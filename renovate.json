@@ -8,6 +8,32 @@
     "crspudossity.azurecr.io/mirror/quay.io": "quay.io",
     "crspudossity.azurecr.io/mirror/docker.io": "docker.io",
     "crspudossity.azurecr.io/mirror/registry.k8s.io": "registry.k8s.io",
-    "crspudossity.azurecr.io/mirror/mirror.gcr.io": "docker.io"
-  }
+    "crspudossity.azurecr.io/mirror/mirror.gcr.io": "docker.io",
+    "mirror.gcr.io": "docker.io"
+  },
+  "packageRules": [
+    {
+      "description": "mirror/images.yaml (custom regex): group with the matching crspudossity.azurecr.io/mirror/* manifest refs, one PR per upstream image",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "mirror/images.yaml"
+      ],
+      "groupName": "mirror {{{replace '^crspudossity\\.azurecr\\.io/mirror/' '' depName}}}"
+    },
+    {
+      "description": "crspudossity.azurecr.io/mirror/* manifest refs: group with the matching mirror/images.yaml entry, one PR per upstream image, same weekly schedule",
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": "mirror {{{replace '^crspudossity\\.azurecr\\.io/mirror/' '' depName}}}",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "matchDepNames": [
+        "/^crspudossity\\.azurecr\\.io\\/mirror\\//"
+      ]
+    }
+  ]
 }
