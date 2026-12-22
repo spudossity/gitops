@@ -13,6 +13,6 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/agents/specialist
-    newTag: sha-ad1721d
+    newTag: sha-69bae75
 patches:
   - path: model-aliases.yaml

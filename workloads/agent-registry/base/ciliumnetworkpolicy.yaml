@@ -1,0 +1,17 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-registry-kube-apiserver
+  labels:
+    app.kubernetes.io/name: agent-registry
+specs:
+  - endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: agent-registry
+    egress:
+      - toEntities:
+          - kube-apiserver
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP

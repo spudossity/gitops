@@ -14,6 +14,7 @@ spec:
       labels:
         app.kubernetes.io/name: specialist
     spec:
+      serviceAccountName: specialist
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -34,6 +35,8 @@ spec:
               value: http://cluster-meta.cluster-meta-dev.svc.cluster.local/mcp
             - name: MCP_GATEWAY_URL
               value: http://mcp-gateway.mcp-gateway-dev.svc.cluster.local/mcp
+            - name: MCP_TOKEN_PATH
+              value: /var/run/secrets/spudossity/mcp-token/token
             - name: AGENT_PUBLIC_URL
               value: http://specialist.specialist-dev.svc.cluster.local
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -66,6 +69,16 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: mcp-token
+              mountPath: /var/run/secrets/spudossity/mcp-token
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: mcp-gateway
+                  expirationSeconds: 3600

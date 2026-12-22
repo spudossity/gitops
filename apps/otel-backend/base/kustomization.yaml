@@ -30,3 +30,4 @@ configMapGenerator:
       - argocd-sync-health.json=grafana/dashboards/argocd-sync-health.json
       - external-secrets.json=grafana/dashboards/external-secrets.json
       - temporal.json=grafana/dashboards/temporal.json
+      - genai-agents.json=grafana/dashboards/genai-agents.json
