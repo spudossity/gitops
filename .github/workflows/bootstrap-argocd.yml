@@ -200,7 +200,9 @@ jobs:
           echo "Details for Applications that are not Synced + Healthy:"
           apps_json="$RUNNER_TEMP/applications.json"
           if err=$(kubectl -n "$ARGOCD_NAMESPACE" get applications.argoproj.io -o json 2>&1 >"$apps_json"); then
-            python3 - "$apps_json" <<'PY' || true
+            ns_file="$RUNNER_TEMP/unhealthy_namespaces.txt"
+            rm -f "$ns_file"
+            python3 - "$apps_json" "$ns_file" <<'PY' || true
           import json
           import sys
 
@@ -211,6 +213,7 @@ jobs:
               sys.exit(0)
 
           unhealthy = 0
+          unhealthy_namespaces = set()
           for app in items:
               app = app or {}
               meta = app.get("metadata") or {}
@@ -223,6 +226,10 @@ jobs:
               if sync == "Synced" and health == "Healthy":
                   continue
               unhealthy += 1
+              if health != "Healthy":
+                  dest_ns = (spec.get("destination") or {}).get("namespace")
+                  if dest_ns:
+                      unhealthy_namespaces.add(dest_ns)
               op = status.get("operationState") or {}
               annotations = meta.get("annotations") or {}
               ignore_diffs = spec.get("ignoreDifferences") or []
@@ -236,21 +243,70 @@ jobs:
                   c = c or {}
                   print(f"  condition {c.get('type') or 'None'}: {c.get('message') or 'None'}")
               print(f"  operationState: phase={op.get('phase') or 'None'} message={op.get('message') or 'None'}")
-              drifted = [r for r in (status.get("resources") or []) if (r or {}).get("status") != "Synced"]
-              if not drifted:
-                  print("  non-Synced resources: (none)")
-              for r in drifted:
+              flagged = []
+              for r in status.get("resources") or []:
                   r = r or {}
-                  r_health = (r.get("health") or {}).get("status") or "None"
+                  r_health = (r.get("health") or {}).get("status")
+                  if r.get("status") != "Synced" or r_health not in (None, "Healthy"):
+                      flagged.append(r)
+              if not flagged:
+                  print("  non-Synced or non-Healthy resources: (none)")
+              for r in flagged:
+                  r_health_obj = r.get("health") or {}
                   print(
                       f"  resource: group={r.get('group') or ''} kind={r.get('kind') or 'None'} "
                       f"ns={r.get('namespace') or ''} name={r.get('name') or 'None'} "
                       f"status={r.get('status') or 'None'} requiresPruning={r.get('requiresPruning', False)} "
-                      f"health={r_health}"
+                      f"health={r_health_obj.get('status') or 'None'}"
                   )
+                  msg = " ".join(str(r_health_obj.get("message") or "").split())
+                  if msg:
+                      print(f"    healthMessage={msg[:300]}")
           if not unhealthy:
               print("(all applications Synced/Healthy)")
+          try:
+              with open(sys.argv[2], "w") as f:
+                  for ns in sorted(unhealthy_namespaces):
+                      f.write(ns + "\n")
+          except (OSError, IndexError) as e:
+              print(f"Could not write unhealthy namespaces: {e}")
           PY
+          if [ -s "$ns_file" ]; then
+            while IFS= read -r ns; do
+              [ -n "$ns" ] || continue
+              echo "=== Namespace diagnostics: $ns ==="
+              kubectl -n "$ns" get pods -o wide || true
+              kubectl -n "$ns" get deploy,ds,sts -o wide || true
+              echo "--- Warning events in $ns (last 30) ---"
+              kubectl -n "$ns" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null | tail -n 30 || true
+              echo "--- Recent events in $ns (last 30) ---"
+              kubectl -n "$ns" get events --sort-by=.lastTimestamp 2>/dev/null | tail -n 30 || true
+              bad_pods=$(kubectl -n "$ns" get pods -o json 2>/dev/null | python3 -c '
+          import json
+          import sys
+
+          try:
+              pods = (json.load(sys.stdin) or {}).get("items") or []
+          except ValueError:
+              pods = []
+          for p in pods:
+              p = p or {}
+              st = p.get("status") or {}
+              statuses = (st.get("containerStatuses") or []) + (st.get("initContainerStatuses") or [])
+              if st.get("phase") != "Running" or any(not (c or {}).get("ready") for c in statuses):
+                  print((p.get("metadata") or {}).get("name") or "")
+          ' || true)
+              for pod in $bad_pods; do
+                [ -n "$pod" ] || continue
+                echo "--- describe pod $ns/$pod (last 40 lines) ---"
+                kubectl -n "$ns" describe pod "$pod" 2>/dev/null | tail -n 40 || true
+                echo "--- logs pod $ns/$pod (last 30 lines) ---"
+                kubectl -n "$ns" logs "$pod" --all-containers --tail=30 2>/dev/null || true
+                echo "--- previous logs pod $ns/$pod (last 30 lines) ---"
+                kubectl -n "$ns" logs "$pod" --all-containers --previous --tail=30 2>/dev/null || true
+              done
+            done < "$ns_file"
+          fi
           else
             echo "Could not list Applications: $err"
           fi
