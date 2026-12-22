@@ -213,22 +213,41 @@ jobs:
           unhealthy = 0
           for app in items:
               app = app or {}
-              name = (app.get("metadata") or {}).get("name") or "<unknown>"
+              meta = app.get("metadata") or {}
+              spec = app.get("spec") or {}
+              name = meta.get("name") or "<unknown>"
               status = app.get("status") or {}
-              sync = (status.get("sync") or {}).get("status") or "None"
+              sync_obj = status.get("sync") or {}
+              sync = sync_obj.get("status") or "None"
               health = (status.get("health") or {}).get("status") or "None"
               if sync == "Synced" and health == "Healthy":
                   continue
               unhealthy += 1
-              print(f"--- {name}: sync={sync} health={health}")
+              op = status.get("operationState") or {}
+              annotations = meta.get("annotations") or {}
+              ignore_diffs = spec.get("ignoreDifferences") or []
+              compare_opts = annotations.get("argocd.argoproj.io/compare-options") or "None"
+              print(f"--- {name}: sync={sync} health={health} revision={sync_obj.get('revision') or 'None'} finishedAt={op.get('finishedAt') or 'None'}")
+              print(f"  ignoreDifferences={len(ignore_diffs)} compare-options={compare_opts}")
               conditions = status.get("conditions") or []
               if not conditions:
                   print("  conditions: (none)")
               for c in conditions:
                   c = c or {}
                   print(f"  condition {c.get('type') or 'None'}: {c.get('message') or 'None'}")
-              op = status.get("operationState") or {}
               print(f"  operationState: phase={op.get('phase') or 'None'} message={op.get('message') or 'None'}")
+              drifted = [r for r in (status.get("resources") or []) if (r or {}).get("status") != "Synced"]
+              if not drifted:
+                  print("  non-Synced resources: (none)")
+              for r in drifted:
+                  r = r or {}
+                  r_health = (r.get("health") or {}).get("status") or "None"
+                  print(
+                      f"  resource: group={r.get('group') or ''} kind={r.get('kind') or 'None'} "
+                      f"ns={r.get('namespace') or ''} name={r.get('name') or 'None'} "
+                      f"status={r.get('status') or 'None'} requiresPruning={r.get('requiresPruning', False)} "
+                      f"health={r_health}"
+                  )
           if not unhealthy:
               print("(all applications Synced/Healthy)")
           PY
