@@ -28,3 +28,5 @@ images:
     target: mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
   - source: mirror.gcr.io/grafana/otel-lgtm:0.44.0
     target: mirror/mirror.gcr.io/grafana/otel-lgtm:0.44.0
+  - source: ghcr.io/external-secrets/external-secrets:v3.0.0
+    target: mirror/ghcr.io/external-secrets/external-secrets:v3.0.0

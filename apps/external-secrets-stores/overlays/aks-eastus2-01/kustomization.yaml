@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: ServiceAccount
+      name: eso-platform
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          azure.workload.identity/client-id: "400e9dd5-e842-4d4a-ad78-893fe70b5556"
+          azure.workload.identity/tenant-id: "46947e84-c7c5-4572-bf44-0c0b2d9013b8"
+  - target:
+      kind: ServiceAccount
+      name: eso-dev
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          azure.workload.identity/client-id: "f9d8384d-67ee-4d98-ba61-34262c47a1c7"
+          azure.workload.identity/tenant-id: "46947e84-c7c5-4572-bf44-0c0b2d9013b8"
