@@ -51,6 +51,11 @@ spec:
               static_configs:
                 - targets:
                     - external-secrets-metrics.external-secrets.svc.cluster.local:8080
+            - job_name: temporal
+              scrape_interval: 30s
+              static_configs:
+                - targets:
+                    - temporal.temporal.svc.cluster.local:9090
     processors:
       memory_limiter:
         check_interval: 1s

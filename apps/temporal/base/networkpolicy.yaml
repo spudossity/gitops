@@ -19,3 +19,13 @@ spec:
       ports:
         - protocol: TCP
           port: 7233
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector-cluster-collector
+      ports:
+        - protocol: TCP
+          port: 9090

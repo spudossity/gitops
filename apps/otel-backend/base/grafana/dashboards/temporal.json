@@ -1,0 +1,361 @@
+{
+  "uid": "temporal",
+  "title": "Temporal",
+  "tags": [
+    "platform",
+    "temporal"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Temporal scrape target up",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(up{job=\"temporal\"})",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Workflows started (1h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(service_requests_total{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[1h])) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Workflows failed (1h)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(workflow_failed_total{job=\"temporal\"}[1h])) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Task queue backlog (tasks)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(approximate_backlog_count{job=\"temporal\"}) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Workflow start and completion rates",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(service_requests_total{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[5m]))",
+          "legendFormat": "started"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(workflow_success_total{job=\"temporal\"}[5m]))",
+          "legendFormat": "succeeded"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(workflow_failed_total{job=\"temporal\"}[5m]))",
+          "legendFormat": "failed"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(rate(workflow_timeout_total{job=\"temporal\"}[5m]))",
+          "legendFormat": "timed out"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Workflow failures by type",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (workflowType) (rate(workflow_failed_total{job=\"temporal\"}[5m]))",
+          "legendFormat": "failed {{workflowType}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (workflowType) (rate(workflow_timeout_total{job=\"temporal\"}[5m]))",
+          "legendFormat": "timed out {{workflowType}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Task queue backlog by task queue",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, taskqueue, task_type) (approximate_backlog_count{job=\"temporal\"})",
+          "legendFormat": "{{namespace}}/{{taskqueue}} {{task_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Oldest backlogged task age by task queue",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (namespace, taskqueue, task_type) (approximate_backlog_age_seconds{job=\"temporal\"})",
+          "legendFormat": "{{namespace}}/{{taskqueue}} {{task_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Task schedule-to-start latency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, task_type) (rate(task_schedule_to_start_latency_bucket{job=\"temporal\"}[5m])))",
+          "legendFormat": "p95 {{task_type}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.50, sum by (le, task_type) (rate(task_schedule_to_start_latency_bucket{job=\"temporal\"}[5m])))",
+          "legendFormat": "p50 {{task_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Memory usage vs 512Mi limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (k8s_pod_name) (container_memory_working_set_bytes{k8s_namespace_name=\"temporal\"})",
+          "legendFormat": "{{k8s_pod_name}} working set"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (k8s_pod_name) (k8s_container_memory_limit_bytes{k8s_namespace_name=\"temporal\"})",
+          "legendFormat": "{{k8s_pod_name}} limit"
+        },
+        {
+          "refId": "C",
+          "expr": "max(memory_heapinuse{job=\"temporal\"})",
+          "legendFormat": "Go heap in use"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "description": "Container working set from kubeletstats (counts toward the OOMKill limit). Temporal /metrics has no process_resident_memory_bytes; memory_heapinuse is its Go heap gauge."
+    }
+  ]
+}
