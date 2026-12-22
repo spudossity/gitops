@@ -104,7 +104,7 @@ notifications:
 redis:
   image:
     repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/library/redis
-    tag: 8.6.4-alpine
+    tag: 8.12.2-alpine
 
 redis-ha:
   enabled: true
@@ -118,7 +118,7 @@ redis-ha:
       argocd.argoproj.io/sync-options: Force=true,Replace=true
   image:
     repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/library/redis
-    tag: 8.6.4-alpine
+    tag: 8.12.2-alpine
   configmapTest:
     image:
       repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/koalaman/shellcheck
