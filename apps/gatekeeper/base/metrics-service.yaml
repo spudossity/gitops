@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gatekeeper-metrics
+  namespace: gatekeeper-system
+  labels:
+    gatekeeper.sh/system: "yes"
+spec:
+  type: ClusterIP
+  selector:
+    control-plane: audit-controller
+  ports:
+    - name: metrics
+      port: 8888
+      targetPort: metrics

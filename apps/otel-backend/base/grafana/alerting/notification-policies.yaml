@@ -1,0 +1,13 @@
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: empty
+    group_by: [grafana_folder, alertname]
+    routes:
+      - receiver: lead-engineer-webhook
+        object_matchers:
+          - [alertname, =~, "GatekeeperViolation|GatekeeperDenyViolations"]
+        group_by: [alertname, constraint_kind, constraint_name]
+        group_wait: 2m
+        group_interval: 10m
+        repeat_interval: 24h

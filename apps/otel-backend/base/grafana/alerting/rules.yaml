@@ -1,0 +1,77 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: gatekeeper
+    folder: Gatekeeper
+    interval: 1m
+    rules:
+      - uid: gatekeeper_violation
+        title: GatekeeperViolation
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: |
+                sum by (constraint_kind, constraint_name, constraint_action,
+                        resource_namespace, resource_kind, resource_name) (
+                  count_over_time(
+                    {k8s_namespace_name="gatekeeper-system", k8s_container_name="manager"}
+                    | json
+                    | process="audit" and event_type="violation_audited" [5m]
+                  )
+                )
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: GatekeeperViolation
+          source: gatekeeper-audit
+        annotations:
+          summary: "{{ $labels.resource_namespace }}/{{ $labels.resource_kind }}/{{ $labels.resource_name }} violates {{ $labels.constraint_kind }}/{{ $labels.constraint_name }} ({{ $labels.constraint_action }})"
+      - uid: gatekeeper_deny_violations
+        title: GatekeeperDenyViolations
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum(gatekeeper_violations{enforcement_action="deny"})
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: GatekeeperDenyViolations
+          source: gatekeeper-audit
+        annotations:
+          summary: "Gatekeeper audit reports deny-mode violations"

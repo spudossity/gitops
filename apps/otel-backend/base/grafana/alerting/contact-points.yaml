@@ -1,0 +1,14 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: lead-engineer-webhook
+    receivers:
+      - uid: lead_engineer_webhook
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: ${LEAD_ENGINEER_WEBHOOK_URL}
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: ${LEAD_ENGINEER_WEBHOOK_SECRET}
+          maxAlerts: "0"
