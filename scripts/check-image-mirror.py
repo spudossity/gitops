@@ -6,6 +6,10 @@ Workload Kustomize builds (under workloads/) must pull first-party images
 <registry>/apps/<name>:<pinned-tag>: no :latest, no untagged or digest-only
 references, and no other registry or repository path.
 
+Also fails if any kustomization under apps/ or workloads/ lists a remote
+http(s):// entry under resources, bases or components, so every upstream
+manifest is vendored in the repo instead of fetched at sync time.
+
 Usage: check-image-mirror.py <mirror/images.yaml> <rendered.yaml|kustomize-dir>...
 """
 import os
@@ -61,6 +65,29 @@ def workload_image_error(image, registry):
         return f"image {image} uses the :latest tag"
     return None
 
+KUSTOMIZATION_NAMES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
+REMOTE_RESOURCE_ROOTS = ("apps", "workloads")
+REMOTE_RESOURCE_KEYS = ("resources", "bases", "components")
+
+
+def remote_resources():
+    """Yield (path, key, entry) for every remote URL listed by a kustomization under apps/ or workloads/."""
+    for root in REMOTE_RESOURCE_ROOTS:
+        for dirpath, _, files in os.walk(root):
+            for name in files:
+                if name not in KUSTOMIZATION_NAMES:
+                    continue
+                path = os.path.join(dirpath, name)
+                with open(path) as f:
+                    doc = yaml.safe_load(f) or {}
+                for key in REMOTE_RESOURCE_KEYS:
+                    entries = doc.get(key) or []
+                    if isinstance(entries, str):
+                        entries = [entries]
+                    for entry in entries:
+                        if isinstance(entry, str) and entry.strip().lower().startswith(("http://", "https://")):
+                            yield path, key, entry.strip()
+
 
 def main():
     allowlist_path, *inputs = sys.argv[1:]
@@ -71,6 +98,10 @@ def main():
     allowed = {f"{registry}/{entry['target']}" for entry in allowlist["images"]}
 
     failed = False
+    for path, key, entry in remote_resources():
+        print(f"::error file={path}::{key} entry {entry} is a remote URL; vendor it in the repo instead")
+        failed = True
+
     checked = 0
     for path in inputs:
         workload = is_workload(path)

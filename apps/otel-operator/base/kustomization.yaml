@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://github.com/open-telemetry/opentelemetry-operator/releases/download/v0.165.0/opentelemetry-operator.yaml  # v0.165.0
+  - opentelemetry-operator.yaml.upstream  # vendored opentelemetry-operator v0.165.0
 images:
   - name: ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator
     newName: crspudossity.azurecr.io/mirror/ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator
