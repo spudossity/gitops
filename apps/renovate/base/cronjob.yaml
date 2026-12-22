@@ -18,6 +18,8 @@ spec:
           labels:
             app.kubernetes.io/name: renovate
             azure.workload.identity/use: "true"
+          annotations:
+            azure.workload.identity/skip-containers: renovate
         spec:
           serviceAccountName: renovate
           restartPolicy: Never
@@ -28,6 +30,37 @@ spec:
             fsGroup: 12021
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            - name: mint-tokens
+              image: crspudossity.azurecr.io/mirror/ghcr.io/renovatebot/renovate:45.48.4
+              command:
+                - /usr/local/sbin/renovate-entrypoint.sh
+                - node
+                - /etc/renovate/mint.mjs
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: config
+                  mountPath: /etc/renovate
+                  readOnly: true
+                - name: github-app
+                  mountPath: /var/run/secrets/renovate
+                  readOnly: true
+                - name: tokens
+                  mountPath: /var/run/renovate
           containers:
             - name: renovate
               image: crspudossity.azurecr.io/mirror/ghcr.io/renovatebot/renovate:45.48.4
@@ -67,13 +100,17 @@ spec:
                 - name: config
                   mountPath: /etc/renovate
                   readOnly: true
-                - name: github-app
-                  mountPath: /var/run/secrets/renovate
+                - name: tokens
+                  mountPath: /var/run/renovate
                   readOnly: true
           volumes:
             - name: tmp
               emptyDir:
                 sizeLimit: 2Gi
+            - name: tokens
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
             - name: config
               configMap:
                 name: renovate-config
