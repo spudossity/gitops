@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-gateway
-          image: crspudossity.azurecr.io/tools/mcp-gateway:sha-ad1721d
+          image: crspudossity.azurecr.io/tools/mcp-gateway:0.1.0
           ports:
             - name: http
               containerPort: 8080
