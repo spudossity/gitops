@@ -33,6 +33,11 @@ spec:
             - --ui-ip=0.0.0.0
             - --ui-port=8233
             - --metrics-port=9090
+            - --search-attribute=AgentName=Keyword
+            - --search-attribute=UserId=Keyword
+            - --search-attribute=SessionId=Keyword
+            - --search-attribute=ParentTaskId=Keyword
+            - --search-attribute=SkillId=Keyword
           ports:
             - name: grpc
               containerPort: 7233
