@@ -328,8 +328,8 @@ jobs:
             echo "Could not list Applications: $err"
           fi
           if [ -n "${INSPECT_NAMESPACE:-}" ]; then
-            if [[ ! "$INSPECT_NAMESPACE" =~ ^[a-z0-9-]+$ ]] || [ "${#INSPECT_NAMESPACE}" -gt 63 ]; then
-              echo "::error::inspect_namespace must match ^[a-z0-9-]+$ and be at most 63 characters"
+            if [[ ! "$INSPECT_NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || [ "${#INSPECT_NAMESPACE}" -gt 63 ]; then
+              echo "::error::inspect_namespace must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ and be at most 63 characters"
               exit 1
             fi
             ns="$INSPECT_NAMESPACE"
