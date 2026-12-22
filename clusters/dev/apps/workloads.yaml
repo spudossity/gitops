@@ -16,7 +16,7 @@ spec:
         revision: main
         directories:
           - path: workloads/*/overlays/dev
-          - path: workloads/_template/**
+          - path: workloads/_*/overlays/*
             exclude: true
   template:
     metadata:

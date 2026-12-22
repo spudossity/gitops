@@ -5,6 +5,7 @@ Usage: validate-applications.py <rendered-chart.yaml> <manifest.yaml>...
 """
 import fnmatch
 import glob
+import os
 import re
 import sys
 
@@ -22,6 +23,125 @@ APPS_DENIED_REPOS = (
     "https://github.com/spudossity/infra",
 )
 APPS_UNKNOWN_SERVERS = ("https://other-cluster.example.com", "https://untrusted.example.com")
+
+
+RFC1123_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
+NAME_SEGMENT = re.compile(r"{{\s*index\s+\.path\.segments\s+(\d+)\s*}}")
+NAME_FIELD = re.compile(r"{{\s*\.path\.(path|basename)\s*}}")
+
+
+class BadPattern(Exception):
+    pass
+
+
+def path_match(pattern, name):
+    """Go path.Match: '*', '?' and '[...]' never match '/'."""
+    while pattern:
+        star = pattern.startswith("*")
+        pattern = pattern.lstrip("*")
+        end, in_class = 0, False
+        while end < len(pattern) and (in_class or pattern[end] != "*"):
+            if pattern[end] == "\\":
+                end += 1
+            elif pattern[end] == "[":
+                in_class = True
+            elif pattern[end] == "]":
+                in_class = False
+            end += 1
+        chunk, pattern = pattern[:end], pattern[end:]
+        if star and not chunk:
+            return "/" not in name
+        rest, ok = match_chunk(chunk, name)
+        if ok and (not rest or pattern):
+            name = rest
+            continue
+        if star:
+            for i, c in enumerate(name):
+                if c == "/":
+                    break
+                rest, ok = match_chunk(chunk, name[i + 1:])
+                if ok and (not rest or pattern):
+                    name = rest
+                    break
+            else:
+                return False
+            continue
+        return False
+    return not name
+
+
+def match_chunk(chunk, s):
+    while chunk:
+        if not s:
+            return s, False
+        c = chunk[0]
+        if c == "[":
+            r, s = s[0], s[1:]
+            chunk = chunk[1:]
+            negated = chunk.startswith("^")
+            chunk = chunk[1:] if negated else chunk
+            matched, ranges = False, 0
+            while True:
+                if chunk.startswith("]") and ranges:
+                    chunk = chunk[1:]
+                    break
+                lo, chunk = class_char(chunk)
+                hi = lo
+                if chunk.startswith("-"):
+                    hi, chunk = class_char(chunk[1:])
+                matched = matched or lo <= r <= hi
+                ranges += 1
+            if matched == negated:
+                return s, False
+            continue
+        if c == "?":
+            if s[0] == "/":
+                return s, False
+            s, chunk = s[1:], chunk[1:]
+            continue
+        if c == "\\":
+            chunk = chunk[1:]
+            if not chunk:
+                raise BadPattern(chunk)
+        if chunk[0] != s[0]:
+            return s, False
+        s, chunk = s[1:], chunk[1:]
+    return s, True
+
+
+def class_char(chunk):
+    if not chunk or chunk[0] in "-]":
+        raise BadPattern(chunk)
+    if chunk[0] == "\\":
+        chunk = chunk[1:]
+        if not chunk:
+            raise BadPattern(chunk)
+    if len(chunk) == 1:
+        raise BadPattern(chunk)
+    return chunk[0], chunk[1:]
+
+
+def generated_name(template, path):
+    """Render the goTemplate metadata.name of a directory generator, or None if unsupported."""
+    segments = path.split("/")
+    fields = {"path": path, "basename": segments[-1]}
+
+    def segment(m):
+        i = int(m.group(1))
+        return segments[i] if i < len(segments) else "\0"
+
+    out = NAME_SEGMENT.sub(segment, template)
+    out = NAME_FIELD.sub(lambda m: fields[m.group(1)], out)
+    return None if "{{" in out else out
+
+
+def repo_directories(root):
+    dirs = []
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for d in dirnames:
+            dirs.append(os.path.relpath(os.path.join(dirpath, d), root))
+    return sorted(dirs)
 
 
 def normalize(url):
@@ -238,8 +358,49 @@ def check_appsets(appsets, projects, error):
             if not str(d.get("path", "")).startswith("workloads/"):
                 error(path, f"ApplicationSet/{name} directory {d.get('path')!r} must be under workloads/ "
                             "(never apps/ or clusters/)")
-        if not any(fnmatch.fnmatchcase("workloads/_template/overlays/dev", p) for p in excluded):
+        if not any(path_match(p, "workloads/_template/overlays/dev") for p in excluded):
             error(path, f"ApplicationSet/{name} must exclude workloads/_template")
+
+    check_directory_generators(appsets, error)
+
+
+def check_directory_generators(appsets, error):
+    """ApplicationSet git directory generators match with Go path.Match, where '**' is not recursive."""
+    directories = None
+    for path, doc in appsets:
+        name = doc.get("metadata", {}).get("name")
+        spec = doc.get("spec", {})
+        name_template = str((spec.get("template") or {}).get("metadata", {}).get("name", ""))
+        for g in spec.get("generators") or []:
+            dirs = (g.get("git") or {}).get("directories")
+            if not dirs:
+                continue
+            bad = False
+            for d in dirs:
+                p = str(d.get("path", ""))
+                if "**" in p:
+                    error(path, f"ApplicationSet/{name} directory {p!r} uses '**', which Go path.Match does not "
+                                "match across '/'; use one '*' per path segment")
+                    bad = True
+            if bad:
+                continue
+            if directories is None:
+                directories = repo_directories(os.getcwd())
+            for directory in directories:
+                try:
+                    included = any(path_match(str(d.get("path", "")), directory) for d in dirs if not d.get("exclude"))
+                    excluded = any(path_match(str(d.get("path", "")), directory) for d in dirs if d.get("exclude"))
+                except BadPattern as e:
+                    error(path, f"ApplicationSet/{name} has a malformed directory pattern: {e}")
+                    break
+                if not included or excluded:
+                    continue
+                generated = generated_name(name_template, directory) if spec.get("goTemplate") else None
+                if generated is None or "\0" in generated:
+                    continue
+                if len(generated) > 253 or not RFC1123_SUBDOMAIN.fullmatch(generated):
+                    error(path, f"ApplicationSet/{name} directory {directory!r} generates Application name "
+                                f"{generated!r}, which is not a valid RFC 1123 subdomain")
 
 
 
