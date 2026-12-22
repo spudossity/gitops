@@ -7,6 +7,12 @@ spec:
   image: crspudossity.azurecr.io/mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
   serviceAccount: otel-collector-agent
   upgradeStrategy: automatic
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 20
   securityContext:
     runAsUser: 0
   env:
@@ -30,6 +36,9 @@ spec:
       hostPath:
         path: /var/log/pods
   config:
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
     receivers:
       kubeletstats:
         auth_type: serviceAccount
@@ -83,6 +92,7 @@ spec:
         tls:
           insecure: true
     service:
+      extensions: [health_check]
       pipelines:
         metrics:
           receivers: [kubeletstats]
