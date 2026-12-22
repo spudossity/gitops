@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: mcp-gateway
+      spudossity.io/environment: dev
+    includeSelectors: false
+replicas:
+  - name: mcp-gateway
+    count: 1
+images:
+  - name: crspudossity.azurecr.io/tools/mcp-gateway
+    newTag: sha-ad1721d
