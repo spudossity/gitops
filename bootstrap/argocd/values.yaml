@@ -16,8 +16,12 @@ global:
 
 controller:
   replicas: 1
+  metrics:
+    enabled: true
 server:
   replicas: 2
+  metrics:
+    enabled: true
   service:
     # No Azure LoadBalancer / public IP. UI via kubectl port-forward.
     type: ClusterIP
@@ -25,8 +29,12 @@ server:
     enabled: false
 repoServer:
   replicas: 2
+  metrics:
+    enabled: true
 applicationSet:
   replicas: 2
+  metrics:
+    enabled: true
 
 # Unused features; off to keep a smaller attack surface.
 dex:

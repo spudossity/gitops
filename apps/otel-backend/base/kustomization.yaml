@@ -18,3 +18,10 @@ configMapGenerator:
       - contact-points.yaml=grafana/alerting/contact-points.yaml
       - notification-policies.yaml=grafana/alerting/notification-policies.yaml
       - rules.yaml=grafana/alerting/rules.yaml
+  - name: grafana-platform-dashboard-provider
+    files:
+      - platform.yaml=grafana/platform-dashboards-provider.yaml
+  - name: grafana-platform-dashboards
+    files:
+      - cluster-pod-health.json=grafana/dashboards/cluster-pod-health.json
+      - argocd-sync-health.json=grafana/dashboards/argocd-sync-health.json

@@ -37,10 +37,10 @@ spec:
               scrape_interval: 30s
               static_configs:
                 - targets:
-                    - argocd-metrics.argocd.svc.cluster.local:8082
+                    - argocd-application-controller-metrics.argocd.svc.cluster.local:8082
                     - argocd-server-metrics.argocd.svc.cluster.local:8083
-                    - argocd-repo-server.argocd.svc.cluster.local:8084
-                    - argocd-applicationset-controller.argocd.svc.cluster.local:8080
+                    - argocd-repo-server-metrics.argocd.svc.cluster.local:8084
+                    - argocd-applicationset-controller-metrics.argocd.svc.cluster.local:8080
             - job_name: gatekeeper
               scrape_interval: 60s
               static_configs:
