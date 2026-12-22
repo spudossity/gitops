@@ -49,6 +49,8 @@ spec:
           env:
             - name: GF_AUTH_ANONYMOUS_ORG_ROLE
               value: Viewer
+            - name: GF_USERS_VIEWERS_CAN_EDIT
+              value: "true"
           envFrom:
             - secretRef:
                 name: lead-engineer-webhook
