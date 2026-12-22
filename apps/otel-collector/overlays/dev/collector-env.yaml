@@ -1,0 +1,10 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: otel-collector-cluster
+spec:
+  env:
+    - name: CLUSTER_NAME
+      value: dev
+    - name: OTLP_BACKEND_ENDPOINT
+      value: http://otel-lgtm.observability.svc.cluster.local:4318

@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-lgtm
+  labels:
+    app.kubernetes.io/name: otel-lgtm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-lgtm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-lgtm
+    spec:
+      securityContext:
+        fsGroup: 0
+      containers:
+        - name: lgtm
+          image: crspudossity.azurecr.io/mirror/mirror.gcr.io/grafana/otel-lgtm:0.44.0
+          ports:
+            - name: grafana
+              containerPort: 3000
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+          readinessProbe:
+            exec:
+              command: ["cat", "/tmp/ready"]
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: loki
+              mountPath: /loki
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: loki
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: tmp
+          emptyDir: {}
