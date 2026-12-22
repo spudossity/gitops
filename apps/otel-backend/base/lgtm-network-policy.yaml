@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-lgtm-ingress
+  labels:
+    app.kubernetes.io/name: otel-lgtm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: otel-lgtm
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector-cluster-collector
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318

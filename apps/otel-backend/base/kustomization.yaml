@@ -4,6 +4,7 @@ resources:
   - namespace.yaml
   - lgtm-deployment.yaml
   - lgtm-service.yaml
+  - lgtm-network-policy.yaml
 configMapGenerator:
   - name: grafana-gatekeeper-dashboard-provider
     files:
