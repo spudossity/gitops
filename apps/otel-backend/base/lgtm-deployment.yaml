@@ -83,7 +83,7 @@ spec:
             name: grafana-gatekeeper-dashboards
         - name: grafana-alerting
           configMap:
-            name: grafana-gatekeeper-alerting
+            name: grafana-alerting
         - name: grafana-platform-dashboard-provider
           configMap:
             name: grafana-platform-dashboard-provider

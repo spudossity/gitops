@@ -42,6 +42,7 @@ groups:
         labels:
           alertname: GatekeeperViolation
           source: gatekeeper-audit
+          notify: lead-engineer
         annotations:
           summary: "{{ $labels.resource_namespace }}/{{ $labels.resource_kind }}/{{ $labels.resource_name }} violates {{ $labels.constraint_kind }}/{{ $labels.constraint_name }} ({{ $labels.constraint_action }})"
       - uid: gatekeeper_deny_violations
@@ -73,5 +74,6 @@ groups:
         labels:
           alertname: GatekeeperDenyViolations
           source: gatekeeper-audit
+          notify: lead-engineer
         annotations:
           summary: "Gatekeeper audit reports deny-mode violations"
