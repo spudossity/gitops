@@ -11,3 +11,10 @@ policies:
         group_wait: 2m
         group_interval: 10m
         repeat_interval: 24h
+      - receiver: lead-engineer-webhook
+        object_matchers:
+          - [alertname, =, "ExternalSecretNotReady"]
+        group_by: [alertname, namespace, name]
+        group_wait: 2m
+        group_interval: 10m
+        repeat_interval: 24h

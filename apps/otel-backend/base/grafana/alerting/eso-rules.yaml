@@ -1,0 +1,38 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: external-secrets
+    folder: Platform
+    interval: 1m
+    rules:
+      - uid: eso_externalsecret_not_ready
+        title: ExternalSecretNotReady
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: externalsecret_status_condition{condition="Ready",status="False"}
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: ExternalSecretNotReady
+          source: external-secrets
+        annotations:
+          summary: "ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} is not Ready (Key Vault sync failing)"
