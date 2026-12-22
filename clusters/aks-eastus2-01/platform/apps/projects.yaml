@@ -1,23 +1,21 @@
+# Keeps the AppProjects in clusters/aks-eastus2-01/platform/projects/ GitOps-reconciled. Synced before other apps.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dev-otel-backend
+  name: projects
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/otel-backend/overlays/dev
+    path: clusters/aks-eastus2-01/platform/projects
   destination:
     server: https://kubernetes.default.svc
-    namespace: observability
+    namespace: argocd
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
-    syncOptions:
-      - ServerSideApply=true
-      - CreateNamespace=true

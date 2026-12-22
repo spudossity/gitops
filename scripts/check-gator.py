@@ -2,7 +2,8 @@
 
 Usage: check-gator.py <gator-binary> [repo-root]
 
-Renders apps/gatekeeper-policies/overlays/dev and every workloads/*/overlays/dev,
+For each cluster overlay apps/gatekeeper-policies/overlays/<cluster>, renders it and every
+workload overlay workloads/*/overlays/<cluster>/<env>,
 expands pod controllers into Pods (Gatekeeper Pod constraints only match kind Pod),
 and runs gator test. Fails on deny violations and on any gator or render error.
 warn/dryrun violations are printed as warnings.
@@ -16,7 +17,7 @@ import tempfile
 
 import yaml
 
-POLICIES = "apps/gatekeeper-policies/overlays/dev"
+POLICIES = "apps/gatekeeper-policies/overlays"
 POD_CONTROLLERS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
 NON_DENY = {"warn", "dryrun"}
 
@@ -76,36 +77,52 @@ def main():
     gator = sys.argv[1]
     root = sys.argv[2] if len(sys.argv) == 3 else "."
 
+    clusters = sorted(
+        os.path.basename(p)
+        for p in glob.glob(os.path.join(root, POLICIES, "*"))
+        if os.path.isfile(os.path.join(p, "kustomization.yaml")) or os.path.isfile(os.path.join(p, "kustomization.yml"))
+    )
+    if not clusters:
+        return fail(f"no {POLICIES}/<cluster> found")
+    status = 0
+    for cluster in clusters:
+        status |= check_cluster(gator, root, cluster)
+    return status
+
+
+def check_cluster(gator, root, cluster):
+    policies_dir = os.path.join(POLICIES, cluster)
     try:
-        policies = render(os.path.join(root, POLICIES))
+        policies = render(os.path.join(root, policies_dir))
     except RuntimeError as exc:
         return fail(str(exc))
     templates = [d for d in policies if d.get("kind") == "ConstraintTemplate"]
     constraints = [d for d in policies if str(d.get("apiVersion", "")).startswith("constraints.gatekeeper.sh/")]
     if not templates or not constraints:
-        return fail(f"{POLICIES} rendered {len(templates)} ConstraintTemplates and {len(constraints)} Constraints")
+        return fail(f"{policies_dir} rendered {len(templates)} ConstraintTemplates and {len(constraints)} Constraints")
 
     overlays = sorted(
         os.path.dirname(p)
-        for p in glob.glob(os.path.join(root, "workloads", "*", "overlays", "dev", "kustomization.y*ml"))
+        for p in glob.glob(os.path.join(root, "workloads", "*", "overlays", cluster, "*", "kustomization.y*ml"))
     )
     if not overlays:
-        return fail("no workloads/*/overlays/dev found")
+        return fail(f"no workloads/*/overlays/{cluster}/* found")
 
     objects = []
     checked = []
     for overlay in overlays:
-        app = os.path.relpath(overlay, root).split(os.sep)[1]
+        rel = os.path.relpath(overlay, root)
+        app = rel.split(os.sep)[1]
         try:
             docs = expand(render(overlay), app)
         except RuntimeError as exc:
             return fail(str(exc))
         if not docs:
-            return fail(f"{os.path.relpath(overlay, root)} rendered no resources")
+            return fail(f"{rel} rendered no resources")
         pods = sum(1 for d in docs if d.get("kind") == "Pod")
-        print(f"{os.path.relpath(overlay, root)}: {len(docs)} objects ({pods} Pods)")
+        print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
-        checked.append(app)
+        checked.append(rel)
 
     with tempfile.TemporaryDirectory() as tmp:
         policy_file = os.path.join(tmp, "policies.yaml")
@@ -152,7 +169,7 @@ def main():
         return 1
     warned = len(violations)
     print(
-        f"ok gator: {len(templates)} ConstraintTemplates, {len(constraints)} Constraints, "
+        f"ok gator {cluster}: {len(templates)} ConstraintTemplates, {len(constraints)} Constraints, "
         f"workloads {checked}, {warned} warn/dryrun violation(s)"
     )
     return 0

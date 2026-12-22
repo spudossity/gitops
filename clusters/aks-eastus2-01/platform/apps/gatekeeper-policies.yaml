@@ -1,23 +1,23 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dev-cert-manager
+  name: gatekeeper-policies
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/cert-manager/overlays/dev
+    path: apps/gatekeeper-policies/overlays/aks-eastus2-01
   destination:
     server: https://kubernetes.default.svc
-    namespace: cert-manager
+    namespace: gatekeeper-system
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
-      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true

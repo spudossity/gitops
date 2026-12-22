@@ -1,4 +1,4 @@
-# Generates one Application (project: apps) per workloads/<app>/overlays/dev directory.
+# Generates one Application (project: apps) per workloads/<app>/overlays/aks-eastus2-01/dev directory.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -15,8 +15,8 @@ spec:
         repoURL: https://github.com/spudossity/gitops.git
         revision: main
         directories:
-          - path: workloads/*/overlays/dev
-          - path: workloads/_*/overlays/*
+          - path: workloads/*/overlays/aks-eastus2-01/dev
+          - path: workloads/_*/overlays/*/*
             exclude: true
   template:
     metadata:
@@ -35,7 +35,7 @@ spec:
         path: '{{.path.path}}'
       destination:
         server: https://kubernetes.default.svc
-        namespace: '{{index .path.segments 1}}'
+        namespace: '{{index .path.segments 1}}-dev'
       syncPolicy:
         automated:
           prune: true
