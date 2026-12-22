@@ -8,6 +8,12 @@ spec:
   image: crspudossity.azurecr.io/mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
   serviceAccount: otel-collector-cluster
   upgradeStrategy: automatic
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 20
   resources:
     requests:
       cpu: 100m
@@ -16,6 +22,9 @@ spec:
       cpu: 500m
       memory: 1Gi
   config:
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
     receivers:
       otlp:
         protocols:
@@ -80,6 +89,7 @@ spec:
       otlphttp:
         endpoint: ${env:OTLP_BACKEND_ENDPOINT}
     service:
+      extensions: [health_check]
       pipelines:
         metrics:
           receivers: [otlp, k8s_cluster, prometheus]
