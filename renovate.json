@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>spudossity/.github"
+  ],
+  "registryAliases": {
+    "crspudossity.azurecr.io/mirror/ghcr.io": "ghcr.io",
+    "crspudossity.azurecr.io/mirror/quay.io": "quay.io",
+    "crspudossity.azurecr.io/mirror/docker.io": "docker.io",
+    "crspudossity.azurecr.io/mirror/registry.k8s.io": "registry.k8s.io",
+    "crspudossity.azurecr.io/mirror/mirror.gcr.io": "docker.io"
+  }
+}

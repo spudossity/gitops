@@ -32,6 +32,8 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: '!temporal'
       server: https://kubernetes.default.svc
+    - namespace: '!renovate'
+      server: https://kubernetes.default.svc
     - namespace: '*'
       server: https://kubernetes.default.svc
   clusterResourceWhitelist: []

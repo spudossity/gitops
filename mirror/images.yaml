@@ -32,3 +32,5 @@ images:
     target: mirror/ghcr.io/external-secrets/external-secrets:v3.0.0
   - source: mirror.gcr.io/temporalio/temporal:1.11.0
     target: mirror/mirror.gcr.io/temporalio/temporal:1.11.0
+  - source: ghcr.io/renovatebot/renovate:45.48.4
+    target: mirror/ghcr.io/renovatebot/renovate:45.48.4

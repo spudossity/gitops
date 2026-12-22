@@ -1,0 +1,11 @@
+# Renovate accepts no inbound traffic; egress stays open (DNS, GitHub, ACR, Entra ID).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    app.kubernetes.io/name: renovate
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
