@@ -80,7 +80,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(service_requests{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[1h])) or vector(0)",
+          "expr": "sum(increase(service_requests_total{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[1h])) or vector(0)",
           "instant": true
         }
       ],
@@ -110,7 +110,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(workflow_failed{job=\"temporal\"}[1h])) or vector(0)",
+          "expr": "sum(increase(workflow_failed_total{job=\"temporal\"}[1h])) or vector(0)",
           "instant": true
         }
       ],
@@ -170,22 +170,22 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(service_requests{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[5m]))",
+          "expr": "sum(rate(service_requests_total{job=\"temporal\",service_name=\"frontend\",operation=\"StartWorkflowExecution\",namespace!=\"temporal_system\"}[5m]))",
           "legendFormat": "started"
         },
         {
           "refId": "B",
-          "expr": "sum(rate(workflow_success{job=\"temporal\"}[5m]))",
+          "expr": "sum(rate(workflow_success_total{job=\"temporal\"}[5m]))",
           "legendFormat": "succeeded"
         },
         {
           "refId": "C",
-          "expr": "sum(rate(workflow_failed{job=\"temporal\"}[5m]))",
+          "expr": "sum(rate(workflow_failed_total{job=\"temporal\"}[5m]))",
           "legendFormat": "failed"
         },
         {
           "refId": "D",
-          "expr": "sum(rate(workflow_timeout{job=\"temporal\"}[5m]))",
+          "expr": "sum(rate(workflow_timeout_total{job=\"temporal\"}[5m]))",
           "legendFormat": "timed out"
         }
       ],
@@ -213,12 +213,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (workflowType) (rate(workflow_failed{job=\"temporal\"}[5m]))",
+          "expr": "sum by (workflowType) (rate(workflow_failed_total{job=\"temporal\"}[5m]))",
           "legendFormat": "failed {{workflowType}}"
         },
         {
           "refId": "B",
-          "expr": "sum by (workflowType) (rate(workflow_timeout{job=\"temporal\"}[5m]))",
+          "expr": "sum by (workflowType) (rate(workflow_timeout_total{job=\"temporal\"}[5m]))",
           "legendFormat": "timed out {{workflowType}}"
         }
       ],
