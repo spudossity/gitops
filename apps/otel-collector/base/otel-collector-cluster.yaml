@@ -46,6 +46,11 @@ spec:
               static_configs:
                 - targets:
                     - gatekeeper-metrics.gatekeeper-system.svc.cluster.local:8888
+            - job_name: external-secrets
+              scrape_interval: 60s
+              static_configs:
+                - targets:
+                    - external-secrets-metrics.external-secrets.svc.cluster.local:8080
     processors:
       memory_limiter:
         check_interval: 1s

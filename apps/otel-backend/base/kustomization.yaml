@@ -18,6 +18,7 @@ configMapGenerator:
       - contact-points.yaml=grafana/alerting/contact-points.yaml
       - notification-policies.yaml=grafana/alerting/notification-policies.yaml
       - rules.yaml=grafana/alerting/rules.yaml
+      - eso-rules.yaml=grafana/alerting/eso-rules.yaml
   - name: grafana-platform-dashboard-provider
     files:
       - platform.yaml=grafana/platform-dashboards-provider.yaml
@@ -25,3 +26,4 @@ configMapGenerator:
     files:
       - cluster-pod-health.json=grafana/dashboards/cluster-pod-health.json
       - argocd-sync-health.json=grafana/dashboards/argocd-sync-health.json
+      - external-secrets.json=grafana/dashboards/external-secrets.json

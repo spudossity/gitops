@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - external-secrets.yaml.upstream  # vendored external-secrets v3.0.0
+  - metrics-service.yaml
 images:
   - name: ghcr.io/external-secrets/external-secrets
     newName: crspudossity.azurecr.io/mirror/ghcr.io/external-secrets/external-secrets
