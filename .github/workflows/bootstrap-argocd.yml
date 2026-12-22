@@ -125,12 +125,12 @@ jobs:
               raise SystemExit(f"::error::{source} must be a non-empty string with no whitespace")
 
 
-          with open("clusters/dev/apps/argocd.yaml") as f:
+          with open("clusters/aks-eastus2-01/platform/apps/argocd.yaml") as f:
               app = yaml.safe_load(f)
           sources = [s for s in app["spec"].get("sources", []) if s.get("chart") == "argo-cd"]
           if len(sources) != 1:
-              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/dev/apps/argocd.yaml")
-          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/dev/apps/argocd.yaml"))
+              raise SystemExit("::error::Expected exactly one argo-cd chart source in clusters/aks-eastus2-01/platform/apps/argocd.yaml")
+          print(version(sources[0].get("targetRevision"), "targetRevision of the argo-cd chart source in clusters/aks-eastus2-01/platform/apps/argocd.yaml"))
           PY
           )
           echo "ARGOCD_CHART_VERSION=$version" >> "$GITHUB_ENV"
@@ -154,8 +154,8 @@ jobs:
             kubectl apply --dry-run=server --server-side --force-conflicts \
               --namespace "$ARGOCD_NAMESPACE" -f "$RUNNER_TEMP/argocd-rendered.yaml" >/dev/null
             echo "Server-side dry run of the rendered chart passed"
-            kubectl apply --dry-run=server -f clusters/dev/projects/
-            kubectl apply --dry-run=server -f clusters/dev/root-app.yaml
+            kubectl apply --dry-run=server -f clusters/aks-eastus2-01/platform/projects/
+            kubectl apply --dry-run=server -f clusters/aks-eastus2-01/root-app.yaml
           else
             echo "Namespace $ARGOCD_NAMESPACE does not exist yet; skipped server-side dry run (rendered chart above is the check)"
           fi
@@ -173,18 +173,18 @@ jobs:
       - name: Dry run AppProjects and root app-of-apps (self-managed)
         if: env.DRY_RUN == 'true' && steps.self_managed.outputs.self_managed == 'true'
         run: |
-          kubectl apply --dry-run=server -f clusters/dev/projects/
-          kubectl apply --dry-run=server -f clusters/dev/root-app.yaml
+          kubectl apply --dry-run=server -f clusters/aks-eastus2-01/platform/projects/
+          kubectl apply --dry-run=server -f clusters/aks-eastus2-01/root-app.yaml
           echo "Dry run complete; nothing changed"
 
       # AppProjects must exist before root references project: platform; also locks default immediately.
       - name: Apply AppProjects
         if: env.DRY_RUN != 'true'
-        run: kubectl apply -f clusters/dev/projects/
+        run: kubectl apply -f clusters/aks-eastus2-01/platform/projects/
 
       - name: Apply root app-of-apps
         if: env.DRY_RUN != 'true'
-        run: kubectl apply -f clusters/dev/root-app.yaml
+        run: kubectl apply -f clusters/aks-eastus2-01/root-app.yaml
 
       - name: Show status
         if: env.DRY_RUN != 'true'
