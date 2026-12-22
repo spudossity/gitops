@@ -54,4 +54,5 @@ spec:
           emptyDir:
             sizeLimit: 512Mi
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 256Mi
