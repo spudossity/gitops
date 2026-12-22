@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: logs
+  namespace: app-dev
+spec:
+  containers:
+    - name: app
+      image: crspudossity.azurecr.io/apps/app:1.0.0
+  volumes:
+    - name: varlogpods
+      hostPath:
+        path: /var/log/pods

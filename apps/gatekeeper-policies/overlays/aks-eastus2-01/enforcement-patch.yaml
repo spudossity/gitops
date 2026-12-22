@@ -60,3 +60,10 @@ metadata:
   name: block-load-balancer
 spec:
   enforcementAction: deny
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sBlockPersistentDisks
+metadata:
+  name: block-persistent-disks
+spec:
+  enforcementAction: deny

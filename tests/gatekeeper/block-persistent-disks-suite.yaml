@@ -1,0 +1,55 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+tests:
+  - name: block-persistent-disks
+    template: ../../apps/gatekeeper-policies/base/templates/block-persistent-disks.yaml
+    constraint: ../../apps/gatekeeper-policies/base/constraints/block-persistent-disks.yaml
+    cases:
+      - name: deny-pvc-workload-namespace
+        object: block-persistent-disks/pvc-app-dev.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pvc-observability
+        object: block-persistent-disks/pvc-observability.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-statefulset-volume-claim-templates
+        object: block-persistent-disks/statefulset-with-volume-claim-templates.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pod-persistent-volume-claim
+        object: block-persistent-disks/pod-persistent-volume-claim.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pod-ephemeral
+        object: block-persistent-disks/pod-ephemeral.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pod-azure-disk
+        object: block-persistent-disks/pod-azure-disk.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pod-azure-file
+        object: block-persistent-disks/pod-azure-file.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-pod-csi
+        object: block-persistent-disks/pod-csi.yaml
+        assertions:
+          - violations: "yes"
+      - name: allow-pod-stateless-volumes
+        object: block-persistent-disks/pod-stateless-volumes.yaml
+        assertions:
+          - violations: "no"
+      - name: allow-pod-host-path
+        object: block-persistent-disks/pod-host-path.yaml
+        assertions:
+          - violations: "no"
+      - name: allow-stateless-statefulset
+        object: block-persistent-disks/statefulset-stateless.yaml
+        assertions:
+          - violations: "no"
+      - name: allow-pvc-kube-system-excluded
+        object: block-persistent-disks/pvc-kube-system.yaml
+        assertions:
+          - violations: "no"
