@@ -1,0 +1,130 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: renovate
+    folder: Platform
+    interval: 1m
+    rules:
+      - uid: renovate_job_failed
+        title: RenovateJobFailed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-[0-9]{8}"}
+                  and on (k8s_namespace_name, k8s_job_name)
+                  topk by (k8s_namespace_name) (1,
+                    ((10000000
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-0......."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-1......."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-2......."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-3......."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-4......."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-5......."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-6......."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-7......."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-8......."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-9......."} * 0 + 9)))
+                    + (1000000
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.0......"} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.1......"} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.2......"} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.3......"} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.4......"} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.5......"} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.6......"} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.7......"} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.8......"} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.9......"} * 0 + 9)))
+                    + (100000
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..0....."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..1....."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..2....."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..3....."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..4....."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..5....."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..6....."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..7....."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..8....."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-..9....."} * 0 + 9)))
+                    + (10000
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...0...."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...1...."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...2...."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...3...."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...4...."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...5...."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...6...."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...7...."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...8...."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-...9...."} * 0 + 9)))
+                    + (1000
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....0..."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....1..."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....2..."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....3..."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....4..."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....5..."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....6..."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....7..."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....8..."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-....9..."} * 0 + 9)))
+                    + (100
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....0.."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....1.."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....2.."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....3.."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....4.."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....5.."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....6.."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....7.."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....8.."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.....9.."} * 0 + 9)))
+                    + (10
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......0."} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......1."} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......2."} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......3."} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......4."} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......5."} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......6."} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......7."} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......8."} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-......9."} * 0 + 9)))
+                    + (1
+                      * ((k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......0"} * 0 + 0)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......1"} * 0 + 1)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......2"} * 0 + 2)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......3"} * 0 + 3)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......4"} * 0 + 4)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......5"} * 0 + 5)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......6"} * 0 + 6)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......7"} * 0 + 7)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......8"} * 0 + 8)
+                      or (k8s_job_failed_pods{k8s_namespace_name="renovate", k8s_job_name=~"renovate-.......9"} * 0 + 9))))))
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: RenovateJobFailed
+          source: renovate
+          notify: lead-engineer
+        annotations:
+          summary: "Latest Renovate Job {{ $labels.k8s_job_name }} in namespace {{ $labels.k8s_namespace_name }} has {{ $values.A.Value }} failed pod(s)"

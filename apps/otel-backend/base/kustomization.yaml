@@ -20,6 +20,7 @@ configMapGenerator:
       - rules-gatekeeper.yaml=grafana/alerting/rules-gatekeeper.yaml
       - rules-external-secrets.yaml=grafana/alerting/rules-external-secrets.yaml
       - rules-argocd.yaml=grafana/alerting/rules-argocd.yaml
+      - rules-renovate.yaml=grafana/alerting/rules-renovate.yaml
   - name: grafana-platform-dashboard-provider
     files:
       - platform.yaml=grafana/platform-dashboards-provider.yaml
