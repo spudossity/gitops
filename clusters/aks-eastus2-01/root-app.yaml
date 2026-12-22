@@ -1,5 +1,5 @@
 # Root app-of-apps. Applied once by .github/workflows/bootstrap-argocd.yml.
-# Syncs every Application and ApplicationSet under clusters/aks-infra-dev/*/apps/.
+# Syncs every Application and ApplicationSet under clusters/aks-eastus2-01/*/apps/.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,7 +12,7 @@ spec:
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: clusters/aks-infra-dev
+    path: clusters/aks-eastus2-01
     directory:
       recurse: true
       include: '*/apps/*.yaml'

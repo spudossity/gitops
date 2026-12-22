@@ -12,7 +12,7 @@ spec:
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: clusters/aks-infra-dev/dev/namespaces
+    path: clusters/aks-eastus2-01/dev/namespaces
     directory:
       exclude: '*.example'
   destination:

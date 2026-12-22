@@ -1,19 +1,19 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: gatekeeper
+  name: otel-operator
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/gatekeeper/overlays/aks-infra-dev
+    path: apps/otel-operator/overlays/aks-eastus2-01
   destination:
     server: https://kubernetes.default.svc
-    namespace: gatekeeper-system
+    namespace: opentelemetry-operator-system
   syncPolicy:
     automated:
       prune: true
