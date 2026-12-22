@@ -17,6 +17,11 @@ async function post(url, headers, body) {
   return res.json();
 }
 
+function requireToken(value, name) {
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`${name} response did not include a non-empty token`);
+  return value;
+}
+
 function appJwt(appId, pem) {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
@@ -32,13 +37,13 @@ async function githubToken() {
     Authorization: `Bearer ${jwt}`,
     Accept: "application/vnd.github+json",
   });
-  return token;
+  return requireToken(token, "GitHub installation token");
 }
 
 async function acrRefreshToken() {
   const { AZURE_TENANT_ID: tenant, AZURE_CLIENT_ID: clientId, AZURE_FEDERATED_TOKEN_FILE: tokenFile } = process.env;
   if (!tenant || !clientId || !tokenFile) throw new Error("Azure Workload Identity env vars are missing");
-  const aad = await post(
+  const { access_token: accessToken } = await post(
     `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
     { "Content-Type": "application/x-www-form-urlencoded" },
     new URLSearchParams({
@@ -52,9 +57,14 @@ async function acrRefreshToken() {
   const { refresh_token: refreshToken } = await post(
     `https://${ACR}/oauth2/exchange`,
     { "Content-Type": "application/x-www-form-urlencoded" },
-    new URLSearchParams({ grant_type: "access_token", service: ACR, tenant, access_token: aad.access_token }),
+    new URLSearchParams({
+      grant_type: "access_token",
+      service: ACR,
+      tenant,
+      access_token: requireToken(accessToken, "Entra ID token"),
+    }),
   );
-  return refreshToken;
+  return requireToken(refreshToken, "ACR token exchange");
 }
 
 for (const dir of [process.env.RENOVATE_BASE_DIR, process.env.TMPDIR, process.env.HOME, process.env.XDG_CACHE_HOME]) {
@@ -68,8 +78,15 @@ try {
     env: {
       ...process.env,
       RENOVATE_TOKEN: github,
-      RENOVATE_DOCKER_CRSPUDOSSITY_AZURECR_IO_USERNAME: "00000000-0000-0000-0000-000000000000",
-      RENOVATE_DOCKER_CRSPUDOSSITY_AZURECR_IO_PASSWORD: acr,
+      // Renovate ignores RENOVATE_DOCKER_* credential env vars unless detectHostRulesFromEnv is true (default false).
+      RENOVATE_HOST_RULES: JSON.stringify([
+        {
+          hostType: "docker",
+          matchHost: ACR,
+          username: "00000000-0000-0000-0000-000000000000",
+          password: acr,
+        },
+      ]),
     },
   });
   for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => child.kill(signal));
