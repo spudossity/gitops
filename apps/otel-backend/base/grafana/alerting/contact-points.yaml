@@ -11,4 +11,4 @@ contactPoints:
           httpMethod: POST
           authorization_scheme: Bearer
           authorization_credentials: ${LEAD_ENGINEER_WEBHOOK_SECRET}
-          maxAlerts: "0"
+          maxAlerts: 0
