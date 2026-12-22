@@ -27,6 +27,8 @@ spec:
       namespace: observability
     - server: https://kubernetes.default.svc
       namespace: external-secrets
+    - server: https://kubernetes.default.svc
+      namespace: temporal
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace
