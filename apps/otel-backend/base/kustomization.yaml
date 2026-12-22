@@ -13,12 +13,13 @@ configMapGenerator:
   - name: grafana-gatekeeper-dashboards
     files:
       - gatekeeper-violations.json=grafana/dashboards/gatekeeper-violations.json
-  - name: grafana-gatekeeper-alerting
+  - name: grafana-alerting
     files:
       - contact-points.yaml=grafana/alerting/contact-points.yaml
       - notification-policies.yaml=grafana/alerting/notification-policies.yaml
-      - rules.yaml=grafana/alerting/rules.yaml
-      - eso-rules.yaml=grafana/alerting/eso-rules.yaml
+      - rules-gatekeeper.yaml=grafana/alerting/rules-gatekeeper.yaml
+      - rules-external-secrets.yaml=grafana/alerting/rules-external-secrets.yaml
+      - rules-argocd.yaml=grafana/alerting/rules-argocd.yaml
   - name: grafana-platform-dashboard-provider
     files:
       - platform.yaml=grafana/platform-dashboards-provider.yaml
