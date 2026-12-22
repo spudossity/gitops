@@ -63,6 +63,11 @@ spec:
               mountPath: /otel-lgtm/grafana/conf/provisioning/gatekeeper-dashboards
             - name: grafana-alerting
               mountPath: /otel-lgtm/grafana/conf/provisioning/alerting
+            - name: grafana-platform-dashboard-provider
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/platform.yaml
+              subPath: platform.yaml
+            - name: grafana-platform-dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/platform-dashboards
             - name: data
               mountPath: /data
             - name: loki
@@ -79,6 +84,12 @@ spec:
         - name: grafana-alerting
           configMap:
             name: grafana-gatekeeper-alerting
+        - name: grafana-platform-dashboard-provider
+          configMap:
+            name: grafana-platform-dashboard-provider
+        - name: grafana-platform-dashboards
+          configMap:
+            name: grafana-platform-dashboards
         - name: data
           emptyDir:
             sizeLimit: 2Gi
