@@ -1,0 +1,50 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: renovate
+    folder: Platform
+    interval: 1m
+    rules:
+      - uid: renovate_job_failed
+        title: RenovateJobFailed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: |
+                sum by (object_involvedObject_namespace, object_involvedObject_name, object_reason) (
+                  count_over_time(
+                    {k8s_namespace_name="renovate"}
+                    | k8s_resource_name="events"
+                    | json
+                    | type!="DELETED"
+                    | object_type="Warning"
+                    | object_involvedObject_kind="Job"
+                    | object_reason=~"BackoffLimitExceeded|DeadlineExceeded" [15m]
+                  )
+                )
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: RenovateJobFailed
+          source: renovate
+          notify: lead-engineer
+        annotations:
+          summary: "Renovate Job {{ $labels.object_involvedObject_namespace }}/{{ $labels.object_involvedObject_name }} failed ({{ $labels.object_reason }})"
