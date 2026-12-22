@@ -28,3 +28,4 @@ spec:
       name: gatekeeper-validating-webhook-configuration
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
+        - '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")'
