@@ -1,0 +1,5 @@
+- op: test
+  path: /spec/template/spec/containers/0/args/4
+  value: --operation=mutation-webhook
+- op: remove
+  path: /spec/template/spec/containers/0/args/4
