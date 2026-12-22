@@ -25,6 +25,8 @@ spec:
       namespace: opentelemetry-operator-system
     - server: https://kubernetes.default.svc
       namespace: observability
+    - server: https://kubernetes.default.svc
+      namespace: external-secrets
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace
@@ -42,3 +44,5 @@ spec:
       kind: ConstraintTemplate
     - group: constraints.gatekeeper.sh
       kind: '*'
+    - group: external-secrets.io
+      kind: ClusterSecretStore
