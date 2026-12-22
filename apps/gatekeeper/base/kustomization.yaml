@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - gatekeeper.yaml.upstream  # vendored gatekeeper v3.24.0
+  - metrics-service.yaml
 images:
   - name: openpolicyagent/gatekeeper
     newName: crspudossity.azurecr.io/mirror/mirror.gcr.io/openpolicyagent/gatekeeper

@@ -41,6 +41,11 @@ spec:
                     - argocd-server-metrics.argocd.svc.cluster.local:8083
                     - argocd-repo-server.argocd.svc.cluster.local:8084
                     - argocd-applicationset-controller.argocd.svc.cluster.local:8080
+            - job_name: gatekeeper
+              scrape_interval: 60s
+              static_configs:
+                - targets:
+                    - gatekeeper-metrics.gatekeeper-system.svc.cluster.local:8888
     processors:
       memory_limiter:
         check_interval: 1s
