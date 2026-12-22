@@ -7,6 +7,10 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "0"
+    # ServerSideApply enables ServerSideDiff, whose dry-run patch rejects immutable
+    # StatefulSet field changes (e.g. redis-ha podManagementPolicy) before sync's
+    # Force=true,Replace=true can recreate the resource. Fall back to client-side diff.
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
 spec:
   project: platform
   sources:
