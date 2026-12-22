@@ -86,7 +86,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(k8s_pod_phase == 2) or vector(0)",
+          "expr": "count(k8s_pod_phase_ratio == 2) or vector(0)",
           "instant": true
         }
       ],
@@ -116,7 +116,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(k8s_pod_phase == 1) or vector(0)",
+          "expr": "count(k8s_pod_phase_ratio == 1) or vector(0)",
           "instant": true
         }
       ],
@@ -146,7 +146,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(k8s_pod_phase == 4) or vector(0)",
+          "expr": "count(k8s_pod_phase_ratio == 4) or vector(0)",
           "instant": true
         }
       ],
@@ -176,7 +176,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count by (k8s_namespace_name) (k8s_pod_phase == 2)",
+          "expr": "count by (k8s_namespace_name) (k8s_pod_phase_ratio == 2)",
           "legendFormat": "{{k8s_namespace_name}}"
         }
       ]
@@ -242,7 +242,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "k8s_container_ready == 0",
+          "expr": "k8s_container_ready_ratio == 0",
           "instant": true
         }
       ]
