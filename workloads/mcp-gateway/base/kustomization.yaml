@@ -5,6 +5,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
+  - ciliumnetworkpolicy.yaml
 configMapGenerator:
   - name: mcp-gateway-tool-policy
     files:

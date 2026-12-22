@@ -1,0 +1,17 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-gateway-kube-apiserver
+  labels:
+    app.kubernetes.io/name: mcp-gateway
+specs:
+  - endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: mcp-gateway
+    egress:
+      - toEntities:
+          - kube-apiserver
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP

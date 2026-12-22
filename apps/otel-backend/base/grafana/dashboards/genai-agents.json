@@ -93,7 +93,7 @@
           "refId": "A",
           "queryType": "traceql",
           "tableType": "spans",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil } | count_over_time()"
+          "query": "{ name = \"chat\" && span.\"gen_ai.operation.name\" = \"chat\" } | count_over_time()"
         }
       ],
       "options": {
@@ -124,7 +124,7 @@
           "refId": "A",
           "queryType": "traceql",
           "tableType": "spans",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil } && status = error | count_over_time()"
+          "query": "{ name = \"chat\" && span.\"gen_ai.operation.name\" = \"chat\" && status = error } | count_over_time()"
         }
       ],
       "options": {
@@ -277,7 +277,7 @@
         {
           "refId": "B",
           "queryType": "traceql",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil } | sum_over_time(span.\"gen_ai.usage.output_tokens\") by (span.\"agent.name\")",
+          "query": "{ name = \"chat\" && span.\"gen_ai.usage.output_tokens\" != nil } | sum_over_time(span.\"gen_ai.usage.output_tokens\") by (span.\"agent.name\")",
           "tableType": "spans"
         }
       ],
@@ -306,7 +306,7 @@
         {
           "refId": "A",
           "queryType": "traceql",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil } | quantile_over_time(duration, 0.95) by (span.\"gen_ai.request.model\")",
+          "query": "{ name = \"chat\" && span.\"gen_ai.operation.name\" = \"chat\" } | quantile_over_time(duration, 0.95) by (span.\"gen_ai.request.model\")",
           "tableType": "spans"
         }
       ],
@@ -335,7 +335,7 @@
         {
           "refId": "A",
           "queryType": "traceql",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil } && status = error | count_over_time() by (span.\"gen_ai.request.model\")",
+          "query": "{ name = \"chat\" && span.\"gen_ai.operation.name\" = \"chat\" && status = error } | count_over_time() by (span.\"gen_ai.request.model\")",
           "tableType": "spans"
         }
       ],
@@ -393,7 +393,7 @@
         {
           "refId": "A",
           "queryType": "traceql",
-          "query": "{ name = \"chat\" && span.\"gen_ai.usage.input_tokens\" != nil }",
+          "query": "{ name = \"chat\" && span.\"gen_ai.operation.name\" = \"chat\" }",
           "tableType": "traces",
           "limit": 50
         }
