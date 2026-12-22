@@ -9,3 +9,7 @@ images:
     newTag: v3.0.0
 patches:
   - path: patches/webhook-safe.yaml
+  - path: patches/resources.yaml
+    target:
+      kind: Deployment
+      name: external-secrets.*
