@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: specialist
+spec:
+  template:
+    spec:
+      containers:
+        - name: specialist
+          env:
+            - name: MODEL_ALIAS_FAST
+              value: gpt-4.1-mini
+            - name: MODEL_ALIAS_REASONING
+              value: gpt-4.1
+            - name: MODEL_ALIAS_CHEAP
+              value: gpt-4.1-nano
