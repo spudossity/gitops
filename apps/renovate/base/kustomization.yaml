@@ -9,5 +9,6 @@ resources:
 configMapGenerator:
   - name: renovate-config
     files:
+      - mint.mjs
       - run.mjs
       - config.js
