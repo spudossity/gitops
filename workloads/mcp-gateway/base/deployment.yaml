@@ -14,7 +14,8 @@ spec:
       labels:
         app.kubernetes.io/name: mcp-gateway
     spec:
-      automountServiceAccountToken: false
+      serviceAccountName: mcp-gateway
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 1654
@@ -30,6 +31,10 @@ spec:
           env:
             - name: MCP_GATEWAY_ALLOWED_HOSTS
               value: ""
+            - name: TOOL_POLICY_PATH
+              value: /etc/mcp-gateway/tool-policy.json
+            - name: MCP_GATEWAY_TOKEN_AUDIENCE
+              value: mcp-gateway
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://otel-collector-cluster-collector.observability.svc.cluster.local:4317
           envFrom:
@@ -61,6 +66,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: tool-policy
+              mountPath: /etc/mcp-gateway
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: tool-policy
+          configMap:
+            name: mcp-gateway-tool-policy

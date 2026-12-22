@@ -12,4 +12,4 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/tools/cluster-meta
-    newTag: sha-ad1721d
+    newTag: sha-69bae75

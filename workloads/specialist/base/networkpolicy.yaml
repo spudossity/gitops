@@ -16,6 +16,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: orchestrator-dev
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent-registry-dev
       ports:
         - protocol: TCP
           port: 8080
@@ -60,6 +63,13 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: mcp-gateway-dev
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent-registry-dev
       ports:
         - protocol: TCP
           port: 8080

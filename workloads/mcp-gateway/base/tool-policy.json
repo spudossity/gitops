@@ -1,0 +1,8 @@
+{
+  "agents": {
+    "system:serviceaccount:specialist-dev:specialist": {
+      "allow_tools": ["mcp-gateway/http_get"],
+      "require_approval": []
+    }
+  }
+}

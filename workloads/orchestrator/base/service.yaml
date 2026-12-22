@@ -4,6 +4,7 @@ metadata:
   name: orchestrator
   labels:
     app.kubernetes.io/name: orchestrator
+    spudossity.io/component: agent
 spec:
   type: ClusterIP
   selector:

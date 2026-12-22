@@ -4,6 +4,7 @@ metadata:
   name: specialist
   labels:
     app.kubernetes.io/name: specialist
+    spudossity.io/component: agent
 spec:
   type: ClusterIP
   selector:

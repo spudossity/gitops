@@ -14,6 +14,7 @@ spec:
       labels:
         app.kubernetes.io/name: orchestrator
     spec:
+      serviceAccountName: orchestrator
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -64,6 +65,16 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: mcp-token
+              mountPath: /var/run/secrets/spudossity/mcp-token
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: mcp-gateway
+                  expirationSeconds: 3600
