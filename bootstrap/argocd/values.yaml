@@ -100,6 +100,14 @@ redis:
 
 redis-ha:
   enabled: true
+  # Avoid Kubernetes' OrderedReady + RollingUpdate deadlock, where a stuck pod
+  # blocks subsequent rollouts even after the pod template is fixed.
+  podManagementPolicy: Parallel
+  redis:
+    annotations:
+      # podManagementPolicy is immutable on StatefulSet; recreate in place
+      # (Redis is cache-only with persistentVolume.enabled: false).
+      argocd.argoproj.io/sync-options: Force=true,Replace=true
   image:
     repository: crspudossity.azurecr.io/mirror/mirror.gcr.io/library/redis
     tag: 8.6.4-alpine
