@@ -10,20 +10,7 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
   name: gatekeeper-mutating-webhook-configuration
-webhooks:
-  - name: mutation.gatekeeper.sh
-    failurePolicy: Ignore
-    namespaceSelector:
-      matchExpressions:
-        - key: admission.gatekeeper.sh/ignore
-          operator: DoesNotExist
-        - key: kubernetes.io/metadata.name
-          operator: NotIn
-          values:
-            - gatekeeper-system
-            - kube-system
-            - kube-public
-            - kube-node-lease
+$patch: delete
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
