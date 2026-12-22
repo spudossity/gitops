@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base
+  - externalsecret.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: orchestrator
+      spudossity.io/environment: dev
+    includeSelectors: false
+replicas:
+  - name: orchestrator
+    count: 1
+images:
+  - name: crspudossity.azurecr.io/agents/orchestrator
+    newTag: sha-ad1721d

@@ -22,7 +22,7 @@ import yaml
 MIRROR_PREFIX_PATH = "mirror/"
 WORKLOADS_DIR = "workloads"
 WORKLOAD_IMAGE = re.compile(
-    r"^(?P<registry>[^/]+)/apps/[a-z0-9]+(?:[._-][a-z0-9]+)*"
+    r"^(?P<registry>[^/]+)/(?:apps|agents|tools)/[a-z0-9]+(?:[._-][a-z0-9]+)*"
     r"(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*:(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$"
 )
 

@@ -1,0 +1,9 @@
+# Workload Namespace for specialist (see _template.yaml.example). Synced by dev-namespaces (wave 0).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: specialist-dev
+  labels:
+    spudossity.io/domain: workloads
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
