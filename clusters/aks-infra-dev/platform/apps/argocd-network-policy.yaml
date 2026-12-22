@@ -1,18 +1,17 @@
-# Root app-of-apps. Applied once by .github/workflows/bootstrap-argocd.yml.
-# Syncs every Application under clusters/dev/apps/.
+# Ingress-only NetworkPolicies for the argocd namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: root
+  name: argocd-network-policy
   namespace: argocd
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: clusters/dev/apps
+    path: apps/argocd-network-policy/overlays/aks-infra-dev
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
@@ -20,3 +19,5 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

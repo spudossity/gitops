@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dev-otel-backend
+  name: otel-backend
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "3"
@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/otel-backend/overlays/dev
+    path: apps/otel-backend/overlays/aks-infra-dev
   destination:
     server: https://kubernetes.default.svc
     namespace: observability

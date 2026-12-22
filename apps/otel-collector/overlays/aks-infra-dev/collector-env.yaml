@@ -5,6 +5,6 @@ metadata:
 spec:
   env:
     - name: CLUSTER_NAME
-      value: dev
+      value: aks-infra-dev
     - name: OTLP_BACKEND_ENDPOINT
       value: http://otel-lgtm.observability.svc.cluster.local:4318

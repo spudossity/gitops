@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dev-gatekeeper-policies
+  name: gatekeeper-policies
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/gatekeeper-policies/overlays/dev
+    path: apps/gatekeeper-policies/overlays/aks-infra-dev
   destination:
     server: https://kubernetes.default.svc
     namespace: gatekeeper-system

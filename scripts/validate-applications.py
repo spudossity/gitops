@@ -358,7 +358,7 @@ def check_appsets(appsets, projects, error):
             if not str(d.get("path", "")).startswith("workloads/"):
                 error(path, f"ApplicationSet/{name} directory {d.get('path')!r} must be under workloads/ "
                             "(never apps/ or clusters/)")
-        if not any(path_match(p, "workloads/_template/overlays/dev") for p in excluded):
+        if not any(path_match(p, "workloads/_template/overlays/aks-infra-dev/dev") for p in excluded):
             error(path, f"ApplicationSet/{name} must exclude workloads/_template")
 
     check_directory_generators(appsets, error)

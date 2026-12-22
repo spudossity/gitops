@@ -1,23 +1,21 @@
+# Keeps the AppProjects in clusters/aks-infra-dev/platform/projects/ GitOps-reconciled. Synced before other apps.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dev-otel-operator
+  name: projects
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/otel-operator/overlays/dev
+    path: clusters/aks-infra-dev/platform/projects
   destination:
     server: https://kubernetes.default.svc
-    namespace: opentelemetry-operator-system
+    namespace: argocd
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
-    syncOptions:
-      - ServerSideApply=true
-      - CreateNamespace=true

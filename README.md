@@ -7,11 +7,16 @@ Argo CD bootstrap and Kubernetes GitOps manifests for spudossity. This repo is p
 ```
 .
 ├── bootstrap/argocd/values.yaml     # non-HA values for the official argo/argo-cd Helm chart
-├── clusters/dev/
-│   ├── root-app.yaml                # root app-of-apps -> clusters/dev/apps (applied by the bootstrap workflow)
-│   └── apps/
-│       └── argocd.yaml              # Argo CD manages itself (chart 10.20.12 + bootstrap/argocd/values.yaml)
-├── apps/                            # workload manifests, one directory per app (none yet)
+├── clusters/aks-infra-dev/
+│   ├── root-app.yaml                # root app-of-apps -> clusters/aks-infra-dev/*/apps (applied by the bootstrap workflow)
+│   ├── platform/
+│   │   ├── projects/                # AppProjects (platform, apps, default)
+│   │   └── apps/                    # platform Applications, env-free names (e.g. argocd, gatekeeper)
+│   └── dev/
+│       ├── namespaces/              # workload Namespaces for dev on aks-infra-dev
+│       └── apps/                    # dev-namespaces and the dev-workloads ApplicationSet
+├── apps/                            # platform add-ons, cluster-scoped overlays in <addon>/overlays/<cluster>/
+├── workloads/                       # workload apps, cluster+env overlays in <app>/overlays/<cluster>/<env>/
 ├── scripts/validate-applications.py # CI: Application manifests vs the chart's CRD schema
 └── .github/workflows/
     ├── bootstrap-argocd.yml         # workflow_dispatch: install/upgrade Argo CD and apply the root app
@@ -23,7 +28,7 @@ Argo CD bootstrap and Kubernetes GitOps manifests for spudossity. This repo is p
 1. Run **Actions → Bootstrap Argo CD → Run workflow** on `main`. Optional inputs: `cluster_name`, `resource_group` (defaults: `vars.AKS_CLUSTER_NAME` / `vars.AKS_RESOURCE_GROUP`, then `aks-infra-dev` / `rg-infra-dev`), and `dry_run`.
 2. The workflow signs in to Azure with the `dev` environment OIDC identity, checks the cluster is `Running`, and gets credentials (`kubelogin convert-kubeconfig -l azurecli` handles Entra-enabled clusters and is a no-op for local-account kubeconfigs).
 3. It runs `helm upgrade --install argocd argo/argo-cd --version 10.20.12 -f bootstrap/argocd/values.yaml --atomic`. Re-running is safe.
-4. It applies `clusters/dev/root-app.yaml`. The root app syncs `clusters/dev/apps/`, which includes `argocd.yaml`, so Argo CD then manages its own chart and values from Git.
+4. It applies `clusters/aks-infra-dev/root-app.yaml`. The root app syncs `clusters/aks-infra-dev/*/apps/`, which includes `argocd.yaml`, so Argo CD then manages its own chart and values from Git.
 
 After bootstrap, change Argo CD by PR to `bootstrap/argocd/values.yaml`. Use the workflow only for first install or recovery. The cluster must be running; it is stopped nights and weekends by the schedule in `spudossity/infra`.
 

@@ -1,4 +1,4 @@
-# Generates one Application (project: apps) per workloads/<app>/overlays/dev directory.
+# Generates one Application (project: apps) per workloads/<app>/overlays/aks-infra-dev/dev directory.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -15,8 +15,8 @@ spec:
         repoURL: https://github.com/spudossity/gitops.git
         revision: main
         directories:
-          - path: workloads/*/overlays/dev
-          - path: workloads/_*/overlays/*
+          - path: workloads/*/overlays/aks-infra-dev/dev
+          - path: workloads/_*/overlays/*/*
             exclude: true
   template:
     metadata:

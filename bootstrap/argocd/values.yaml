@@ -1,7 +1,7 @@
 # Argo CD for the 3-node dev AKS cluster.
 # Chart: argo/argo-cd 10.20.12 (chart appVersion v3.6.6).
 # Used by .github/workflows/bootstrap-argocd.yml and by the self-managed
-# Application in clusters/dev/apps/argocd.yaml.
+# Application in clusters/aks-infra-dev/platform/apps/argocd.yaml.
 # All images are pulled from crspudossity.azurecr.io/mirror (see mirror/images.yaml).
 
 global:

@@ -1,23 +1,23 @@
-# Ingress-only NetworkPolicies for the argocd namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: argocd-network-policy
+  name: gatekeeper
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   project: platform
   source:
     repoURL: https://github.com/spudossity/gitops.git
     targetRevision: main
-    path: apps/argocd-network-policy/overlays/dev
+    path: apps/gatekeeper/overlays/aks-infra-dev
   destination:
     server: https://kubernetes.default.svc
-    namespace: argocd
+    namespace: gatekeeper-system
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
+      - CreateNamespace=true

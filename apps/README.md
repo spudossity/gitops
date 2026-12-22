@@ -1,13 +1,15 @@
 # apps/
 
-Workload manifests for the dev cluster live here, one directory per app:
+Platform add-on manifests live here, one directory per add-on:
 
 ```
 apps/
-  <app-name>/     # plain YAML or a Kustomize overlay
+  <addon>/
+    base/
+    overlays/<cluster>/   # cluster-scoped overlay, e.g. overlays/aks-infra-dev
 ```
 
-Each app is deployed by an Argo CD `Application` in `clusters/dev/apps/` that points at its directory here. The root app-of-apps (`clusters/dev/root-app.yaml`) syncs those `Application` resources from `main`.
+Each add-on is deployed by an Argo CD `Application` in `clusters/<cluster>/platform/apps/` that points at its cluster overlay. The root app-of-apps (`clusters/<cluster>/root-app.yaml`) syncs those `Application` resources from `main`.
 
 This repository is public. Never commit secrets, tokens, kubeconfigs, or passwords. App secrets will come from the cluster (for example Key Vault via workload identity), not from Git.
 
