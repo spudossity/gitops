@@ -1,6 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - templates/block-persistent-disks.yaml
   - upstream/general-allowedrepos.yaml.upstream
   - upstream/general-block-loadbalancer-services.yaml.upstream
   - upstream/general-containerresources.yaml.upstream
@@ -12,6 +13,7 @@ resources:
   - upstream/pod-security-policy-host-namespaces.yaml.upstream
   - upstream/pod-security-policy-privileged-containers.yaml.upstream
   - constraints/allowed-repos.yaml
+  - constraints/block-persistent-disks.yaml
   - constraints/block-load-balancer.yaml
   - constraints/container-resources.yaml
   - constraints/disallowed-tags.yaml

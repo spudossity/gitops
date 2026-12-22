@@ -1,0 +1,41 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sblockpersistentdisks
+  annotations:
+    metadata.gatekeeper.sh/title: "Block Persistent Disks"
+    description: >-
+      Disallows PersistentVolumeClaims, StatefulSets with volumeClaimTemplates,
+      and Pod volumes backed by persistent storage (persistentVolumeClaim,
+      ephemeral, azureDisk, azureFile, csi). Stateless volumes (emptyDir,
+      configMap, secret, downwardAPI, projected) and hostPath stay allowed.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sBlockPersistentDisks
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sblockpersistentdisks
+
+        disk_volume_sources := ["persistentVolumeClaim", "ephemeral", "azureDisk", "azureFile", "csi"]
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "PersistentVolumeClaim"
+          msg := "PersistentVolumeClaims are not allowed; the cluster is stateless"
+        }
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "StatefulSet"
+          count(input.review.object.spec.volumeClaimTemplates) > 0
+          msg := "StatefulSets with volumeClaimTemplates are not allowed; the cluster is stateless"
+        }
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "Pod"
+          volume := input.review.object.spec.volumes[_]
+          source := disk_volume_sources[_]
+          volume[source]
+          msg := sprintf("Pod volume %q uses %s; persistent disks are not allowed", [volume.name, source])
+        }

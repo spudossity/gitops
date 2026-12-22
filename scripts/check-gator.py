@@ -6,11 +6,13 @@ For each cluster overlay apps/gatekeeper-policies/overlays/<cluster>, renders it
 workload overlay workloads/*/overlays/<cluster>/<env>,
 expands pod controllers into Pods (Gatekeeper Pod constraints only match kind Pod),
 and runs gator test. Fails on deny violations and on any gator or render error.
-warn/dryrun violations are printed as warnings.
+warn/dryrun violations are printed as warnings. Then runs the gator verify suites in
+tests/gatekeeper/ against the rendered policies of each cluster overlay.
 """
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +20,7 @@ import tempfile
 import yaml
 
 POLICIES = "apps/gatekeeper-policies/overlays"
+SUITES = "tests/gatekeeper"
 POD_CONTROLLERS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
 NON_DENY = {"warn", "dryrun"}
 
@@ -87,7 +90,7 @@ def main():
     status = 0
     for cluster in clusters:
         status |= check_cluster(gator, root, cluster)
-    return status
+    return status | check_suites(gator, root, clusters)
 
 
 def check_cluster(gator, root, cluster):
@@ -174,6 +177,63 @@ def check_cluster(gator, root, cluster):
     )
     return 0
 
+
+def check_suites(gator, root, clusters):
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    suites = sorted(glob.glob(os.path.join(repo, SUITES, "*-suite.yaml")))
+    if not suites:
+        return fail(f"no {SUITES}/*-suite.yaml found")
+    status = 0
+    for cluster in clusters:
+        try:
+            policies = render(os.path.join(root, POLICIES, cluster))
+        except RuntimeError as exc:
+            status |= fail(str(exc))
+            continue
+        rendered = {
+            (d["kind"], d["metadata"]["name"]): d
+            for d in policies
+            if d.get("kind") == "ConstraintTemplate" or str(d.get("apiVersion", "")).startswith("constraints.gatekeeper.sh/")
+        }
+        for suite in suites:
+            rel = os.path.relpath(suite, repo)
+            suite_dir = os.path.dirname(suite)
+            with open(suite) as f:
+                doc = yaml.safe_load(f)
+            status_before = status
+            with tempfile.TemporaryDirectory() as tmp:
+                for test in doc.get("tests", []):
+                    for key in ("template", "constraint"):
+                        try:
+                            with open(os.path.join(suite_dir, test[key])) as f:
+                                source = yaml.safe_load(f)
+                            ident = (source["kind"], source["metadata"]["name"])
+                        except (OSError, KeyError, TypeError, yaml.YAMLError) as exc:
+                            status |= fail(f"{rel}: cannot read {key} {test[key]}: {exc}")
+                            continue
+                        if ident not in rendered:
+                            status |= fail(f"{rel}: {ident[0]}/{ident[1]} is not rendered by {POLICIES}/{cluster}")
+                            continue
+                        name = f"{ident[0]}-{ident[1]}.yaml"
+                        with open(os.path.join(tmp, name), "w") as f:
+                            yaml.safe_dump(rendered[ident], f)
+                        test[key] = name
+                if status != status_before:
+                    continue
+                for name in os.listdir(suite_dir):
+                    source = os.path.join(suite_dir, name)
+                    if os.path.isdir(source):
+                        shutil.copytree(source, os.path.join(tmp, name))
+                rewritten = os.path.join(tmp, os.path.basename(suite))
+                with open(rewritten, "w") as f:
+                    yaml.safe_dump(doc, f)
+                proc = subprocess.run([gator, "verify", rewritten, "--verbose"], capture_output=True, text=True)
+            if proc.returncode != 0:
+                status |= fail(f"gator verify {rel} failed against {cluster}:\n{(proc.stdout + proc.stderr).strip()}")
+                continue
+            cases = sum(len(t.get("cases", [])) for t in doc.get("tests", []))
+            print(f"ok gator verify {rel} against {cluster}: {cases} cases passed")
+    return status
 
 if __name__ == "__main__":
     sys.exit(main())

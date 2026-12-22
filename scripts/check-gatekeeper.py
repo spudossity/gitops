@@ -60,8 +60,8 @@ def main():
     templates = [d for d in policies if d.get("kind") == "ConstraintTemplate"]
     constraints = [d for d in policies if d.get("apiVersion", "").startswith("constraints.gatekeeper.sh/")]
     template_kinds = {t["spec"]["crd"]["spec"]["names"]["kind"] for t in templates}
-    if len(templates) != 10 or len(constraints) != 10:
-        error(policies_path, f"expected 10 ConstraintTemplates and 10 Constraints, got {len(templates)} and {len(constraints)}")
+    if len(templates) != 11 or len(constraints) != 11:
+        error(policies_path, f"expected 11 ConstraintTemplates and 11 Constraints, got {len(templates)} and {len(constraints)}")
     for t in templates:
         if (t["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave") != "1":
             error(policies_path, "ConstraintTemplate/" + t["metadata"]["name"] + ' must set sync-wave "1"')
@@ -78,6 +78,11 @@ def main():
                 error(policies_path, f"{kind}/{name} must set enforcementAction: deny")
             if (spec.get("parameters") or {}).get("repos") != [ACR_PREFIX]:
                 error(policies_path, f"{kind}/{name} parameters.repos must be [\"{ACR_PREFIX}\"]")
+            if excluded != ALLOWED_REPOS_EXEMPT:
+                error(policies_path, f"{kind}/{name} excludedNamespaces must be {ALLOWED_REPOS_EXEMPT}, got {excluded}")
+        elif kind == "K8sBlockPersistentDisks":
+            if spec.get("enforcementAction") != "deny":
+                error(policies_path, f"{kind}/{name} must set enforcementAction: deny")
             if excluded != ALLOWED_REPOS_EXEMPT:
                 error(policies_path, f"{kind}/{name} excludedNamespaces must be {ALLOWED_REPOS_EXEMPT}, got {excluded}")
         elif kind == "K8sBlockLoadBalancer":
