@@ -4,6 +4,9 @@ metadata:
   name: specialist
 spec:
   template:
+    metadata:
+      annotations:
+        spudossity.io/foundry-config-rev: "2"
     spec:
       containers:
         - name: specialist
