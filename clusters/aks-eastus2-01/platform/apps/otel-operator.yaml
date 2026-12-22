@@ -33,6 +33,7 @@ spec:
       name: opentelemetry-operator-mutating-webhook-configuration
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
+        - '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")'
     - group: apiextensions.k8s.io
       kind: CustomResourceDefinition
       name: opentelemetrycollectors.opentelemetry.io
