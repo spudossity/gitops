@@ -12,4 +12,4 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/agents/agent-registry
-    newTag: sha-69bae75
+    newTag: 0.1.0
