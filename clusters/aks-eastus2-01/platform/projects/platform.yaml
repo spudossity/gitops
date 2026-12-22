@@ -29,6 +29,8 @@ spec:
       namespace: external-secrets
     - server: https://kubernetes.default.svc
       namespace: temporal
+    - server: https://kubernetes.default.svc
+      namespace: renovate
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace

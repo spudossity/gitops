@@ -9,6 +9,11 @@ on:
     branches: [main]
     paths:
       - mirror/images.yaml
+  # Mirror-before-sync: import new tags from same-repo PRs (including Renovate PRs)
+  # before merge. Fork PRs are skipped because they get no environment secrets.
+  pull_request:
+    paths:
+      - mirror/images.yaml
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ env:
 jobs:
   mirror:
     name: Mirror images to ACR
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment: dev
     timeout-minutes: 20

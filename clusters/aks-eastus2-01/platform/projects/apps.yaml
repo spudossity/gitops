@@ -31,6 +31,7 @@ spec:
     - namespace: '!external-secrets'
       server: https://kubernetes.default.svc
     - namespace: '!temporal'
+    - namespace: '!renovate'
       server: https://kubernetes.default.svc
     - namespace: '*'
       server: https://kubernetes.default.svc
