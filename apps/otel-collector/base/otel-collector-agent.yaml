@@ -6,7 +6,7 @@ spec:
   mode: daemonset
   image: crspudossity.azurecr.io/mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
   serviceAccount: otel-collector-agent
-  priorityClassName: system-node-critical
+  priorityClassName: node-agent
   upgradeStrategy: automatic
   readinessProbe:
     initialDelaySeconds: 5
