@@ -32,7 +32,7 @@ spec:
             - name: AGENT_LABEL_SELECTOR
               value: spudossity.io/component=agent
             - name: REGISTRY_POLL_INTERVAL_SECONDS
-              value: "30"
+              value: "300"
             - name: REGISTRY_STALE_TTL_SECONDS
               value: "180"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
