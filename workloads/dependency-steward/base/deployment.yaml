@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dependency-steward
+  labels:
+    app.kubernetes.io/name: dependency-steward
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dependency-steward
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dependency-steward
+    spec:
+      serviceAccountName: dependency-steward
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dependency-steward
+          image: crspudossity.azurecr.io/agents/dependency-steward:0.3.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal.temporal.svc.cluster.local:7233
+            - name: MCP_GATEWAY_URL
+              value: http://mcp-gateway.mcp-gateway-dev.svc.cluster.local/mcp
+            - name: MCP_TOKEN_PATH
+              value: /var/run/secrets/spudossity/mcp-token/token
+            - name: AGENT_PUBLIC_URL
+              value: http://dependency-steward.dependency-steward-dev.svc.cluster.local
+            - name: AGENT_VERSION
+              value: 0.3.0
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector-cluster-collector.observability.svc.cluster.local:4317
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: mcp-token
+              mountPath: /var/run/secrets/spudossity/mcp-token
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: mcp-gateway
+                  expirationSeconds: 3600
