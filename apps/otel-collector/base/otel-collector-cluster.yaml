@@ -88,6 +88,11 @@ spec:
           - key: k8s.cluster.name
             value: ${env:CLUSTER_NAME}
             action: upsert
+      resource/k8s_events:
+        attributes:
+          - key: service.name
+            value: k8s-events
+            action: upsert
       batch: {}
     exporters:
       otlphttp:
@@ -106,8 +111,12 @@ spec:
           processors: [memory_limiter, k8sattributes, resource, batch]
           exporters: [otlphttp, otlphttp/grafana_cloud]
         logs:
-          receivers: [otlp, k8sobjects]
+          receivers: [otlp]
           processors: [memory_limiter, k8sattributes, resource, batch]
+          exporters: [otlphttp, otlphttp/grafana_cloud]
+        logs/k8s_events:
+          receivers: [k8sobjects]
+          processors: [memory_limiter, k8sattributes, resource, resource/k8s_events, batch]
           exporters: [otlphttp, otlphttp/grafana_cloud]
         traces:
           receivers: [otlp]
