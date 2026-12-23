@@ -12,4 +12,4 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/tools/mcp-gateway
-    newTag: 0.1.0
+    newTag: 0.3.0
