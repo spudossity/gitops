@@ -16,3 +16,4 @@ images:
     newTag: 0.1.0
 patches:
   - path: model-aliases.yaml
+  - path: registry-discovery.yaml
