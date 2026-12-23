@@ -13,6 +13,6 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/agents/orchestrator
-    newTag: 0.1.0
+    newTag: 0.1.1
 patches:
   - path: model-aliases.yaml
