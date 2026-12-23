@@ -8,3 +8,6 @@ spec:
       value: aks-eastus2-01
     - name: OTLP_BACKEND_ENDPOINT
       value: http://otel-lgtm.observability.svc.cluster.local:4318
+  envFrom:
+    - secretRef:
+        name: grafana-cloud-otlp
