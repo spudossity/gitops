@@ -11,7 +11,7 @@ const body = {
     caller_agent: "dependency-steward-trigger",
     skill_id: "orchestrate",
     input: "Delegate to peer dependency-steward: run triage_renovate_prs, then check_acr_mirrors.",
-    budget: { max_tokens: 200000, max_turns: 30, deadline_ms: 900000 },
+    budget: { max_tokens: 100000, max_turns: 20, deadline_ms: 900000 },
   },
 };
 
