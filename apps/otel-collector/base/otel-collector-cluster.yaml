@@ -25,6 +25,10 @@ spec:
     extensions:
       health_check:
         endpoint: 0.0.0.0:13133
+      basic_auth/grafana_cloud:
+        client_auth:
+          username: ${env:GRAFANA_CLOUD_INSTANCE_ID}
+          password: ${env:GRAFANA_CLOUD_OTLP_TOKEN}
     receivers:
       otlp:
         protocols:
@@ -88,18 +92,24 @@ spec:
     exporters:
       otlphttp:
         endpoint: ${env:OTLP_BACKEND_ENDPOINT}
+      otlphttp/grafana_cloud:
+        endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
+        auth:
+          authenticator: basic_auth/grafana_cloud
+        retry_on_failure:
+          max_elapsed_time: 60s
     service:
-      extensions: [health_check]
+      extensions: [health_check, basic_auth/grafana_cloud]
       pipelines:
         metrics:
           receivers: [otlp, k8s_cluster, prometheus]
           processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp]
+          exporters: [otlphttp, otlphttp/grafana_cloud]
         logs:
           receivers: [otlp, k8sobjects]
           processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp]
+          exporters: [otlphttp, otlphttp/grafana_cloud]
         traces:
           receivers: [otlp]
           processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp]
+          exporters: [otlphttp, otlphttp/grafana_cloud]
