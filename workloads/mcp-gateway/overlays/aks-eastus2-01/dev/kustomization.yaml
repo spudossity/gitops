@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../base
+  - dependency-steward-app.yaml
 labels:
   - pairs:
       app.kubernetes.io/part-of: mcp-gateway
@@ -13,3 +14,5 @@ replicas:
 images:
   - name: crspudossity.azurecr.io/tools/mcp-gateway
     newTag: 0.1.0
+patches:
+  - path: dependency-steward-app-env.yaml

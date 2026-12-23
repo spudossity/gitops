@@ -1,0 +1,24 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-dependency-steward-app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: 5m
+  secretStoreRef:
+    name: azure-kv-dev
+    kind: ClusterSecretStore
+  target:
+    name: mcp-gateway-dependency-steward-app
+    creationPolicy: Owner
+  data:
+    - secretKey: DEPENDENCY_STEWARD_GITHUB_APP_ID
+      remoteRef:
+        key: dependency-steward-github-app-id
+    - secretKey: DEPENDENCY_STEWARD_GITHUB_APP_INSTALLATION_ID
+      remoteRef:
+        key: dependency-steward-github-app-installation-id
+    - secretKey: DEPENDENCY_STEWARD_GITHUB_APP_PRIVATE_KEY
+      remoteRef:
+        key: dependency-steward-github-app-private-key

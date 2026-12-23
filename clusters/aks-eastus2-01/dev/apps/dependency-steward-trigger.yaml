@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dev-dependency-steward-trigger
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: apps
+  source:
+    repoURL: https://github.com/spudossity/gitops.git
+    targetRevision: main
+    path: apps/dependency-steward-trigger/overlays/aks-eastus2-01/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orchestrator-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

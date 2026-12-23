@@ -3,6 +3,10 @@
     "system:serviceaccount:specialist-dev:specialist": {
       "allow_tools": ["mcp-gateway/http_get"],
       "require_approval": []
+    },
+    "system:serviceaccount:dependency-steward-dev:dependency-steward": {
+      "allow_tools": ["mcp-gateway/github_list_renovate_prs", "mcp-gateway/github_get_pr", "mcp-gateway/github_get_file", "mcp-gateway/osv_query", "mcp-gateway/github_comment_pr"],
+      "require_approval": []
     }
   }
 }
