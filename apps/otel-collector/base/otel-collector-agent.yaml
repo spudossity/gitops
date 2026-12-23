@@ -6,6 +6,7 @@ spec:
   mode: daemonset
   image: crspudossity.azurecr.io/mirror/ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
   serviceAccount: otel-collector-agent
+  priorityClassName: system-node-critical
   upgradeStrategy: automatic
   readinessProbe:
     initialDelaySeconds: 5
@@ -22,7 +23,7 @@ spec:
           fieldPath: spec.nodeName
   resources:
     requests:
-      cpu: 100m
+      cpu: 50m
       memory: 256Mi
     limits:
       cpu: 500m
