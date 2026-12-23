@@ -1,6 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - priorityclass-node-agent.yaml
   - otel-collector-rbac.yaml
   - otel-collector-agent.yaml
   - otel-collector-cluster.yaml
