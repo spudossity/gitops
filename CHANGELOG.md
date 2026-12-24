@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/spudossity/gitops/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **otel:** filter high-cardinality metrics and export collector self-metrics ([#182](https://github.com/spudossity/gitops/issues/182)) ([c00a6cc](https://github.com/spudossity/gitops/commit/c00a6cc802767445aadcc5aad571af2f8c9fdef8)), refs [#181](https://github.com/spudossity/gitops/issues/181)
+
 ## [0.2.0](https://github.com/spudossity/gitops/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
