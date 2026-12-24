@@ -69,11 +69,25 @@ spec:
               static_configs:
                 - targets:
                     - temporal.temporal.svc.cluster.local:9090
+            - job_name: otel-collector
+              scrape_interval: 60s
+              static_configs:
+                - targets:
+                    - 127.0.0.1:8888
     processors:
       memory_limiter:
         check_interval: 1s
         limit_mib: 512
         spike_limit_mib: 128
+      filter/metrics:
+        error_mode: ignore
+        metric_conditions:
+          - resource.attributes["service.name"] == "temporal" and not IsMatch(metric.name, "^(up|service_requests_total|workflow_success_total|workflow_failed_total|workflow_timeout_total|approximate_backlog_count|approximate_backlog_age_seconds|task_schedule_to_start_latency|memory_heapinuse)$")
+          - resource.attributes["service.name"] == "argocd" and not IsMatch(metric.name, "^(up|argocd_app_info|argocd_app_sync_total|argocd_app_reconcile|argocd_git_request_total)$")
+          - resource.attributes["service.name"] == "external-secrets" and not IsMatch(metric.name, "^(up|externalsecret_|clustersecretstore_)")
+          - resource.attributes["service.name"] != nil and IsMatch(resource.attributes["service.name"], "^gatekeeper") and not IsMatch(metric.name, "^(up|gatekeeper_)")
+          - resource.attributes["service.name"] == "otelcol-contrib" and not IsMatch(metric.name, "^(up|otelcol_(exporter|receiver|processor|process)_)")
+          - IsMatch(metric.name, "^(container|k8s)[.]") and not IsMatch(metric.name, "^(container[.](cpu[.]time|memory[.]working_set)|k8s[.]node[.](cpu[.]time|memory[.]working_set|condition.*)|k8s[.]container[.](restarts|ready|cpu_request|cpu_limit|memory_request|memory_limit)|k8s[.]pod[.]phase|k8s[.]deployment[.](available|desired)|k8s[.](daemonset|statefulset)[.].+|k8s[.]cronjob[.]active_jobs)$")
       k8sattributes:
         auth_type: serviceAccount
         extract:
@@ -108,7 +122,7 @@ spec:
       pipelines:
         metrics:
           receivers: [otlp, k8s_cluster, prometheus]
-          processors: [memory_limiter, k8sattributes, resource, batch]
+          processors: [memory_limiter, filter/metrics, k8sattributes, resource, batch]
           exporters: [otlphttp, otlphttp/grafana_cloud]
         logs:
           receivers: [otlp]
