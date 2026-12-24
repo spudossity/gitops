@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/spudossity/gitops/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* **observability:** pause otel-lgtm alert rules (cutover step 2) ([#179](https://github.com/spudossity/gitops/issues/179)) ([339f763](https://github.com/spudossity/gitops/commit/339f7633ce9f4261341bb89873c92b92e7f7679d))
+* **orchestrator:** wire agent-registry discovery env in dev overlay ([#157](https://github.com/spudossity/gitops/issues/157)) ([6d7f421](https://github.com/spudossity/gitops/commit/6d7f421fec1480f14f9df97a07dfa361fb6ed2c3))
+* **otel:** dual-export collector telemetry to Grafana Cloud ([#161](https://github.com/spudossity/gitops/issues/161)) ([ffeb1ef](https://github.com/spudossity/gitops/commit/ffeb1ef1b39bb301cf5ae68905c910ad2e718850))
+
+
+### Bug Fixes
+
+* **otel:** set service.name=k8s-events on Kubernetes event logs ([#169](https://github.com/spudossity/gitops/issues/169)) ([67b6400](https://github.com/spudossity/gitops/commit/67b6400c457db8973e41c3b4fe590aa8b226efc8)), refs [#162](https://github.com/spudossity/gitops/issues/162)
+
 ## 0.1.0 (2026-12-23)
 
 
