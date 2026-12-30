@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gateway
+spec:
+  template:
+    spec:
+      containers:
+        - name: mcp-gateway
+          env:
+            - name: DEPENDENCY_STEWARD_GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-gateway-dependency-steward-app
+                  key: DEPENDENCY_STEWARD_GITHUB_APP_ID
+                  optional: true
+            - name: DEPENDENCY_STEWARD_GITHUB_APP_INSTALLATION_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-gateway-dependency-steward-app
+                  key: DEPENDENCY_STEWARD_GITHUB_APP_INSTALLATION_ID
+                  optional: true
+            - name: DEPENDENCY_STEWARD_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-gateway-dependency-steward-app
+                  key: DEPENDENCY_STEWARD_GITHUB_APP_PRIVATE_KEY
+                  optional: true

@@ -16,6 +16,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: specialist-dev
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: dependency-steward-dev
       ports:
         - protocol: TCP
           port: 8080

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dependency-steward
+  labels:
+    app.kubernetes.io/name: dependency-steward
+    spudossity.io/component: agent
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dependency-steward
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
