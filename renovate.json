@@ -25,14 +25,17 @@
   ],
   "packageRules": [
     {
-      "description": "first-party agent images: group the kustomize newTag bump with the matching AGENT_VERSION bump (custom.regex) so both land in one PR",
-      "matchDatasources": [
-        "docker"
+      "description": "AGENT_VERSION (custom.regex) in workloads/*/base: re-enable just this dep despite the preset's base-tag disable",
+      "matchManagers": [
+        "custom.regex"
       ],
-      "matchDepNames": [
+      "matchFileNames": [
+        "workloads/*/base/deployment.yaml"
+      ],
+      "matchPackageNames": [
         "/^crspudossity\\.azurecr\\.io\\/agents\\//"
       ],
-      "groupName": "agent {{{replace '^crspudossity\\.azurecr\\.io/agents/' '' depName}}}"
+      "enabled": true
     },
     {
       "description": "mirror/images.yaml (custom regex): group with the matching crspudossity.azurecr.io/mirror/* manifest refs, one PR per upstream image",
