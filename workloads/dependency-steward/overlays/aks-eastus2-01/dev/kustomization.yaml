@@ -22,4 +22,4 @@ patches:
           value: "180"
 images:
   - name: crspudossity.azurecr.io/agents/dependency-steward
-    newTag: 0.3.1
+    newTag: 0.4.0
