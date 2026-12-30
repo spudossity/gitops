@@ -28,7 +28,7 @@ groups:
                 - evaluator:
                     type: gt
                     params: [0]
-        for: 5m
+        for: 10m
         isPaused: false
         noDataState: Alerting
         execErrState: OK
