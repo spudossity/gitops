@@ -16,7 +16,7 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              expr: steward_schedule_overdue == 1
+              expr: max(steward_schedule_overdue)
               instant: true
           - refId: C
             datasourceUid: __expr__
@@ -30,11 +30,11 @@ groups:
                     params: [0]
         for: 5m
         isPaused: false
-        noDataState: OK
+        noDataState: Alerting
         execErrState: OK
         labels:
           alertname: StewardScheduleOverdue
           source: dependency-steward
           notify: lead-engineer
         annotations:
-          summary: "Dependency steward schedule has had no run within interval + 30m"
+          summary: "Dependency steward schedule has had no run within interval + 30m, or the steward stopped reporting"
