@@ -1,0 +1,40 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: dependency-steward
+    folder: Platform
+    interval: 1m
+    rules:
+      - uid: steward_schedule_overdue
+        title: StewardScheduleOverdue
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: steward_schedule_overdue == 1
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 5m
+        isPaused: false
+        noDataState: OK
+        execErrState: OK
+        labels:
+          alertname: StewardScheduleOverdue
+          source: dependency-steward
+          notify: lead-engineer
+        annotations:
+          summary: "Dependency steward schedule has had no run within interval + 30m"
