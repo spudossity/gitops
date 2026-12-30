@@ -29,6 +29,7 @@ groups:
                     type: gt
                     params: [0]
         for: 15m
+        isPaused: true
         noDataState: OK
         execErrState: OK
         labels:
@@ -61,6 +62,7 @@ groups:
                     type: gt
                     params: [0]
         for: 15m
+        isPaused: true
         noDataState: OK
         execErrState: OK
         labels:

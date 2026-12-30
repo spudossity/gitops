@@ -40,6 +40,7 @@ groups:
                     type: gt
                     params: [0]
         for: 0s
+        isPaused: true
         noDataState: OK
         execErrState: OK
         labels:
