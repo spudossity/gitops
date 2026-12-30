@@ -10,6 +10,16 @@ labels:
 replicas:
   - name: dependency-steward
     count: 1
+patches:
+  - target:
+      kind: Deployment
+      name: dependency-steward
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: STEWARD_SCHEDULE_INTERVAL_MINUTES
+          value: "180"
 images:
   - name: crspudossity.azurecr.io/agents/dependency-steward
     newTag: 0.4.0
