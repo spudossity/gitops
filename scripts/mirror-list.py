@@ -10,7 +10,7 @@ import sys
 
 import yaml
 
-PINNED = re.compile(r"^[^\s@:]+(/[^\s@:]+)+(:[\w][\w.-]*|@sha256:[0-9a-f]{64})$")
+PINNED = re.compile(r"^[^\s@:/]+(/[^\s@:/]+)+(:[\w][\w.-]*|@sha256:[0-9a-f]{64})$")
 
 
 def main():
