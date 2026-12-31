@@ -15,12 +15,10 @@ forward() {
 }
 
 forward argocd argocd-server 8080 443
-forward observability otel-lgtm 3000 3000
 forward temporal temporal 8233 8233
 
 cat <<'MSG'
 Argo CD          https://localhost:8080
-Grafana          http://localhost:3000
 Temporal Web UI  http://localhost:8233
 Press Ctrl-C to stop.
 MSG
