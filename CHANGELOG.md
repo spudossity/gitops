@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/spudossity/gitops/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* **dependency-steward:** deploy to aks-eastus2-01 dev ([#163](https://github.com/spudossity/gitops/issues/163)) ([e6b9536](https://github.com/spudossity/gitops/commit/e6b95369fa6f29c06831cbdc001570d90db7f6ac))
+* **dependency-steward:** schedule interval 180m and missed-run alert ([#190](https://github.com/spudossity/gitops/issues/190)) ([71a2fe7](https://github.com/spudossity/gitops/commit/71a2fe79fcc605620728d8788345dd44ef2d11c4))
+
+
+### Bug Fixes
+
+* **dependency-steward:** keep AGENT_VERSION in sync with image tag ([#196](https://github.com/spudossity/gitops/issues/196)) ([461a001](https://github.com/spudossity/gitops/commit/461a001d736f6467ac72f5fffb0210b4b0e4ce04))
+* **otel:** filter high-cardinality metrics and export collector self-metrics ([#182](https://github.com/spudossity/gitops/issues/182)) ([c00a6cc](https://github.com/spudossity/gitops/commit/c00a6cc802767445aadcc5aad571af2f8c9fdef8)), refs [#181](https://github.com/spudossity/gitops/issues/181)
+
 ## [0.2.0](https://github.com/spudossity/gitops/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
