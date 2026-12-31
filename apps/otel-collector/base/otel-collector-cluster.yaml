@@ -109,8 +109,6 @@ spec:
             action: upsert
       batch: {}
     exporters:
-      otlphttp:
-        endpoint: ${env:OTLP_BACKEND_ENDPOINT}
       otlphttp/grafana_cloud:
         endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
         auth:
@@ -123,16 +121,16 @@ spec:
         metrics:
           receivers: [otlp, k8s_cluster, prometheus]
           processors: [memory_limiter, filter/metrics, k8sattributes, resource, batch]
-          exporters: [otlphttp, otlphttp/grafana_cloud]
+          exporters: [otlphttp/grafana_cloud]
         logs:
           receivers: [otlp]
           processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp, otlphttp/grafana_cloud]
+          exporters: [otlphttp/grafana_cloud]
         logs/k8s_events:
           receivers: [k8sobjects]
           processors: [memory_limiter, k8sattributes, resource, resource/k8s_events, batch]
-          exporters: [otlphttp, otlphttp/grafana_cloud]
+          exporters: [otlphttp/grafana_cloud]
         traces:
           receivers: [otlp]
           processors: [memory_limiter, k8sattributes, resource, batch]
-          exporters: [otlphttp, otlphttp/grafana_cloud]
+          exporters: [otlphttp/grafana_cloud]
