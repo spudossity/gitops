@@ -3,4 +3,4 @@ kind: Namespace
 metadata:
   name: observability
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
