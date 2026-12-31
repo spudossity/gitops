@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/spudossity/gitops/compare/v0.3.0...v0.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* remove ReDoS in mirror-list image pin regex ([#203](https://github.com/spudossity/gitops/issues/203)) ([2fd152f](https://github.com/spudossity/gitops/commit/2fd152fb62acb7fe17d5cd1136bd0b74b657e156))
+
 ## [0.3.0](https://github.com/spudossity/gitops/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 
