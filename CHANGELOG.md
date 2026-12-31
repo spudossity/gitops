@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/spudossity/gitops/compare/v0.3.1...v0.3.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **otel-collector:** set k8s.node.name on node metrics ([#214](https://github.com/spudossity/gitops/issues/214)) ([c4e6a73](https://github.com/spudossity/gitops/commit/c4e6a73f87c69dfdca6050a0ddd9a76061760da2))
+
 ## [0.3.1](https://github.com/spudossity/gitops/compare/v0.3.0...v0.3.1) (2026-12-31)
 
 
