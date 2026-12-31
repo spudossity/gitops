@@ -38,7 +38,8 @@ spec:
             - name: AGENT_PUBLIC_URL
               value: http://dependency-steward.dependency-steward-dev.svc.cluster.local
             - name: AGENT_VERSION
-              value: 0.3.1
+              # renovate: datasource=docker depName=crspudossity.azurecr.io/agents/dependency-steward
+              value: 0.4.0
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://otel-collector-cluster-collector.observability.svc.cluster.local:4317
           securityContext:

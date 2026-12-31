@@ -11,7 +11,32 @@
     "crspudossity.azurecr.io/mirror/mirror.gcr.io": "docker.io",
     "mirror.gcr.io": "docker.io"
   },
+  "customManagers": [
+    {
+      "description": "AGENT_VERSION env in workloads/*/base/deployment.yaml: track the first-party agent image tag (annotate the value line with '# renovate: datasource=docker depName=<image>')",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^workloads/[^/]+/base/deployment\\.yaml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*value: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    }
+  ],
   "packageRules": [
+    {
+      "description": "AGENT_VERSION (custom.regex) in workloads/*/base: re-enable just this dep despite the preset's base-tag disable",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "workloads/*/base/deployment.yaml"
+      ],
+      "matchPackageNames": [
+        "/^crspudossity\\.azurecr\\.io\\/agents\\//"
+      ],
+      "enabled": true
+    },
     {
       "description": "mirror/images.yaml (custom regex): group with the matching crspudossity.azurecr.io/mirror/* manifest refs, one PR per upstream image",
       "matchManagers": [
