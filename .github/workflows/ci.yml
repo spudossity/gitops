@@ -159,6 +159,9 @@ jobs:
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5 jsonschema==4.26.0
           python scripts/validate-applications.py "$RUNNER_TEMP/argocd-rendered.yaml" clusters/aks-eastus2-01/platform/projects/*.yaml clusters/aks-eastus2-01/root-app.yaml clusters/aks-eastus2-01/*/apps/*.yaml
 
+      - name: Run script unit tests
+        run: python -m unittest discover -s scripts -p 'test_*.py' -v
+
       - name: Validate Kustomize overlays
         run: |
           found=0
