@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/spudossity/gitops/compare/v0.7.1...v0.7.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **gateway:** pin referenced EnvoyProxy image to the ACR mirror ([#260](https://github.com/spudossity/gitops/issues/260)) ([#270](https://github.com/spudossity/gitops/issues/270)) ([2585e66](https://github.com/spudossity/gitops/commit/2585e6696f15de001d34a2de061febd87cad4644))
+
 ## [0.7.1](https://github.com/spudossity/gitops/compare/v0.7.0...v0.7.1) (2027-01-01)
 
 
