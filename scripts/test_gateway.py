@@ -737,3 +737,30 @@ if __name__ == "__main__":
         for side in ("requests", "limits"):
             self.assertIn("cpu", resources[side])
             self.assertIn("memory", resources[side])
+
+
+class GamesRouteRenderTest(unittest.TestCase):
+    """Row 10c: the rendered games overlay exposes /games/ with no URL rewrite."""
+
+    def test_games_httproute_renders_public_prefix_route_without_rewrite(self):
+        rendered = subprocess.run(
+            ["kubectl", "kustomize", str(ROOT / "workloads/games/overlays/aks-eastus2-01/dev")],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        routes = [d for d in yaml.safe_load_all(rendered) if d and d["kind"] == "HTTPRoute"]
+        self.assertEqual(len(routes), 1)
+        route = routes[0]
+        self.assertEqual(route["metadata"]["name"], "games")
+        self.assertEqual(route["metadata"]["namespace"], "games-dev")
+        self.assertEqual(route["metadata"]["labels"]["spudossity.io/expose"], "true")
+        self.assertNotIn("hostnames", route["spec"])
+        self.assertEqual(route["spec"]["parentRefs"], [{"name": "public", "namespace": "gateway", "sectionName": "https"}])
+        (rule,) = route["spec"]["rules"]
+        self.assertEqual(rule["matches"], [{"path": {"type": "PathPrefix", "value": "/games/"}}])
+        self.assertEqual([f["type"] for f in rule["filters"]], ["ResponseHeaderModifier"])
+        headers = {h["name"]: h["value"] for h in rule["filters"][0]["responseHeaderModifier"]["set"]}
+        self.assertEqual(
+            headers,
+            {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"},
+        )
+        self.assertEqual(rule["backendRefs"], [{"name": "games", "port": 8080}])

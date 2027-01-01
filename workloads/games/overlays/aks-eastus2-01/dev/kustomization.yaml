@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: games-dev
 resources:
   - ../../../base
+  - httproute.yaml
 labels:
   - pairs:
       app.kubernetes.io/part-of: games
