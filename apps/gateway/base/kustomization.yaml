@@ -22,3 +22,7 @@ patches:
     target:
       kind: Job
       name: envoy-gateway-gateway-helm-certgen
+  - path: patches/controller-sync-wave.yaml
+    target:
+      kind: Deployment
+      name: envoy-gateway

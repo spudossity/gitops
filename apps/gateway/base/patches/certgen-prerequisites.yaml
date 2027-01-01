@@ -1,6 +1,7 @@
-- op: add
-  path: /metadata/annotations/argocd.argoproj.io~1hook
-  value: PreSync
+- op: remove
+  path: /metadata/annotations/helm.sh~1hook
+- op: remove
+  path: /metadata/annotations/helm.sh~1hook-weight
 - op: add
   path: /metadata/annotations/argocd.argoproj.io~1sync-wave
   value: "-1"
