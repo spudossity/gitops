@@ -1,4 +1,5 @@
-# Generates one Application (project: apps) per workloads/<app>/overlays/aks-eastus2-01/dev directory.
+# Generates one Application (project: agents) per listed workloads/<app>/overlays/aks-eastus2-01/dev directory.
+# A new app in the agents domain adds one path: line here and its namespace to AppProject/agents.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -15,7 +16,12 @@ spec:
         repoURL: https://github.com/spudossity/gitops.git
         revision: main
         directories:
-          - path: workloads/*/overlays/aks-eastus2-01/dev
+          - path: workloads/agent-registry/overlays/aks-eastus2-01/dev
+          - path: workloads/cluster-meta/overlays/aks-eastus2-01/dev
+          - path: workloads/dependency-steward/overlays/aks-eastus2-01/dev
+          - path: workloads/mcp-gateway/overlays/aks-eastus2-01/dev
+          - path: workloads/orchestrator/overlays/aks-eastus2-01/dev
+          - path: workloads/specialist/overlays/aks-eastus2-01/dev
           - path: workloads/_*/overlays/*/*
             exclude: true
   template:
@@ -23,12 +29,12 @@ spec:
       name: 'dev-{{index .path.segments 1}}'
       namespace: argocd
       labels:
-        spudossity.io/domain: workloads
+        spudossity.io/domain: agents
         spudossity.io/alerts: enabled
       annotations:
         argocd.argoproj.io/sync-wave: "5"
     spec:
-      project: apps
+      project: agents
       source:
         repoURL: https://github.com/spudossity/gitops.git
         targetRevision: main
