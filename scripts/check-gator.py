@@ -10,6 +10,7 @@ warn/dryrun violations are printed as warnings. Then runs the gator verify suite
 tests/gatekeeper/ against the rendered policies of each cluster overlay.
 """
 import glob
+import ipaddress
 import json
 import os
 import shutil
@@ -74,6 +75,180 @@ def expand(docs, namespace):
     return out
 
 
+PRIVATE = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"}
+NS_NAME = "kubernetes.io/metadata.name"
+
+
+def is_map(x):
+    return isinstance(x, dict)
+
+
+def valid_labels(x):
+    return is_map(x) and all(isinstance(k, str) and k and isinstance(v, str) for k, v in x.items())
+
+
+def ipv4_cidr(x):
+    """IPv4Network, or None for IPv6, a missing prefix, or a malformed CIDR."""
+    if not isinstance(x, str) or "/" not in x:
+        return None
+    try:
+        return ipaddress.IPv4Network(x, strict=True)
+    except ValueError:
+        return None
+
+
+def allowed_peer(peer, direction, rule):
+    if not is_map(peer):
+        return False
+    keys = set(peer)
+    if keys in ({"namespaceSelector"}, {"namespaceSelector", "podSelector"}):
+        ns = peer["namespaceSelector"]
+        if not (is_map(ns) and set(ns) == {"matchLabels"}):
+            return False
+        ml = ns["matchLabels"]
+        if not (valid_labels(ml) and set(ml) == {NS_NAME} and ml[NS_NAME]):
+            return False
+        if "podSelector" in peer:
+            ps = peer["podSelector"]
+            if not (is_map(ps) and (ps == {} or (set(ps) == {"matchLabels"} and valid_labels(ps["matchLabels"])))):
+                return False
+        return True
+    if keys == {"podSelector"}:
+        return is_map(peer["podSelector"]) and set(peer["podSelector"]) <= {"matchLabels", "matchExpressions"}
+    if keys == {"ipBlock"}:
+        ib = peer["ipBlock"]
+        if not (is_map(ib) and "cidr" in ib and set(ib) <= {"cidr", "except"}):
+            return False
+        net = ipv4_cidr(ib["cidr"])
+        if net is None:
+            return False
+        if "except" in ib:
+            if not isinstance(ib["except"], list) or any(ipv4_cidr(x) is None for x in ib["except"]):
+                return False
+        if ib["cidr"] == "0.0.0.0/0":
+            exc = ib.get("except", [])
+            return (
+                direction == "egress"
+                and len(exc) == 4
+                and set(exc) == PRIVATE
+                and rule.get("ports") == [{"protocol": "TCP", "port": 443}]
+            )
+        return net.prefixlen >= 8
+    return False
+
+
+def selector_matches(sel, labels):
+    if not sel:
+        return True
+    if not is_map(sel) or not set(sel) <= {"matchLabels", "matchExpressions"}:
+        return False
+    for k, v in (sel.get("matchLabels") or {}).items():
+        if labels.get(k) != v:
+            return False
+    for expr in sel.get("matchExpressions") or []:
+        key, op, vals = expr.get("key"), expr.get("operator"), expr.get("values") or []
+        if op == "In":
+            ok = key in labels and labels[key] in vals
+        elif op == "NotIn":
+            ok = key not in labels or labels[key] not in vals
+        elif op == "Exists":
+            ok = key in labels
+        elif op == "DoesNotExist":
+            ok = key not in labels
+        else:
+            ok = False
+        if not ok:
+            return False
+    return True
+
+
+def effective_policy_types(np):
+    spec = np.get("spec") or {}
+    if spec.get("policyTypes"):
+        return list(spec["policyTypes"])
+    return ["Ingress"] + (["Egress"] if spec.get("egress") is not None else [])
+
+
+CNP_PORTS = [{"ports": [{"port": "443", "protocol": "TCP"}]}]
+
+
+def check_cilium(rel, doc):
+    """Errors for a Cilium policy. Only egress toEntities [kube-apiserver] on TCP 443 is allowed."""
+    kind, name = doc.get("kind"), (doc.get("metadata") or {}).get("name")
+    if kind == "CiliumClusterwideNetworkPolicy":
+        return [f"{rel}: CiliumClusterwideNetworkPolicy {name} is not allowed in workloads"]
+    label = f"{rel}: CiliumNetworkPolicy {name}"
+    if not set(doc) <= {"apiVersion", "kind", "metadata", "spec", "specs"}:
+        return [f"{label}: unknown top-level field"]
+    rules = []
+    if "spec" in doc:
+        rules.append(doc["spec"])
+    if "specs" in doc:
+        if not isinstance(doc["specs"], list):
+            return [f"{label}: specs must be a list"]
+        rules += doc["specs"]
+    if not rules:
+        return [f"{label}: has no spec"]
+    errors = []
+    for spec in rules:
+        if not is_map(spec) or not set(spec) <= {"endpointSelector", "egress"}:
+            errors.append(f"{label}: spec has ingress or unknown fields")
+            continue
+        sel = spec.get("endpointSelector")
+        if not (is_map(sel) and sel and set(sel) <= {"matchLabels", "matchExpressions"}):
+            errors.append(f"{label}: endpointSelector is missing, empty or has unknown fields")
+        egress = spec.get("egress")
+        if not isinstance(egress, list) or not egress:
+            errors.append(f"{label}: egress is missing or empty")
+            continue
+        for rule in egress:
+            if not (
+                is_map(rule)
+                and set(rule) == {"toEntities", "toPorts"}
+                and rule["toEntities"] == ["kube-apiserver"]
+                and rule["toPorts"] == CNP_PORTS
+            ):
+                errors.append(f"{label}: egress rule is not toEntities [kube-apiserver] on TCP 443: {rule}")
+    return errors
+
+
+def check_network_policies(rel, docs):
+    """Return a list of error strings for the expanded docs of one overlay."""
+    errors = []
+    for d in docs:
+        if d.get("kind") in ("CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy"):
+            errors += check_cilium(rel, d)
+    pods = [d for d in docs if d.get("kind") == "Pod"]
+    nps = [d for d in docs if d.get("kind") == "NetworkPolicy"]
+    for np in nps:
+        name = (np.get("metadata") or {}).get("name")
+        spec = np.get("spec") or {}
+        for direction, key in (("ingress", "from"), ("egress", "to")):
+            for rule in spec.get(direction) or []:
+                if not is_map(rule) or not set(rule) <= {key, "ports"}:
+                    errors.append(f"{rel}: NetworkPolicy {name}: invalid {direction} rule or unknown field")
+                    continue
+                peers = rule.get(key)
+                if not isinstance(peers, list) or not peers:
+                    errors.append(f"{rel}: NetworkPolicy {name}: {direction} rule has no peers")
+                    continue
+                for peer in peers:
+                    if not allowed_peer(peer, direction, rule):
+                        errors.append(f"{rel}: NetworkPolicy {name}: {direction} peer is not in the allowlist: {peer}")
+    for pod in pods:
+        meta = pod.get("metadata") or {}
+        matching = [
+            np
+            for np in nps
+            if (np.get("metadata") or {}).get("namespace") == meta.get("namespace")
+            and selector_matches((np.get("spec") or {}).get("podSelector"), meta.get("labels") or {})
+        ]
+        for ptype in ("Ingress", "Egress"):
+            if not any(ptype in effective_policy_types(np) for np in matching):
+                errors.append(f"{rel}: Pod {meta.get('name')} has no {ptype} NetworkPolicy")
+    return errors
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         return fail("usage: check-gator.py <gator-binary> [repo-root]")
@@ -122,6 +297,11 @@ def check_cluster(gator, root, cluster):
             return fail(str(exc))
         if not docs:
             return fail(f"{rel} rendered no resources")
+        np_errors = check_network_policies(rel, docs)
+        if np_errors:
+            for e in np_errors:
+                fail(e)
+            return 1
         pods = sum(1 for d in docs if d.get("kind") == "Pod")
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs

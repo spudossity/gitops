@@ -3,6 +3,8 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -28,7 +30,7 @@ class DomainChecks(unittest.TestCase):
         self.appset = load(APPSET)
         self.projects = {
             n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml")))
-            for n in ("agents", "apps", "domain-namespaces")
+            for n in ("agents", "domain-namespaces")
         }
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -136,7 +138,7 @@ def load_json(path):
 class NamespaceChecks(unittest.TestCase):
     def setUp(self):
         self.projects = {
-            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "apps", "domain-namespaces")
+            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "domain-namespaces")
         }
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -151,7 +153,7 @@ class NamespaceChecks(unittest.TestCase):
         with open(os.path.join(self.root, "workloads", app, "domain.json"), "w") as f:
             json.dump({"domain": domain}, f)
 
-    def write_ns(self, name, domain=None, fname=None):
+    def write_ns(self, name, domain=None, fname=None, quota=True):
         d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
         os.makedirs(d, exist_ok=True)
         meta = {"name": name}
@@ -159,6 +161,43 @@ class NamespaceChecks(unittest.TestCase):
             meta["labels"] = {"spudossity.io/domain": domain}
         with open(os.path.join(d, (fname or name) + ".yaml"), "w") as f:
             yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": meta}, f)
+        if quota:
+            with open(os.path.join(d, name + "-quota.yaml"), "w") as f:
+                yaml.safe_dump({"apiVersion": "v1", "kind": "ResourceQuota",
+                                "metadata": {"name": "compute", "namespace": name}}, f)
+        self.write_kustomization()
+
+    def write_kustomization(self, exclude=()):
+        d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
+        files = sorted(f for f in os.listdir(d) if f != "kustomization.yaml" and f not in exclude)
+        with open(os.path.join(d, "kustomization.yaml"), "w") as f:
+            yaml.safe_dump({"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization",
+                            "resources": files}, f)
+
+    def test_workload_namespace_without_quota_fails(self):
+        self.write_ns("specialist-dev", "agents", quota=False)
+        os.remove(os.path.join(self.root, "clusters/c1/dev/namespaces/specialist-dev-quota.yaml"))
+        self.write_kustomization()
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
+
+    def test_quota_not_listed_in_kustomization_fails(self):
+        self.write_kustomization(exclude=("specialist-dev-quota.yaml",))
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
+
+    def test_repo_every_workload_namespace_has_quota(self):
+        self.assertEqual(va.load_quotas(ROOT), {f"{a}-dev" for a in va.load_domains(ROOT)[0]})
+
+    def test_workload_without_namespace_file_fails(self):
+        self.write_domain("billing", "agents")
+        errors = self.run_checks()
+        self.assertTrue(any("workloads/billing has a domain.json but no Namespace" in e for e in errors), errors)
+
+    def test_duplicate_namespace_name_fails(self):
+        self.write_ns("specialist-dev", "agents", fname="specialist-dev-copy")
+        errors = self.run_checks()
+        self.assertTrue(any("duplicate Namespace/specialist-dev" in e for e in errors), errors)
 
     def run_checks(self, projects=None, root=None):
         errors = []
@@ -205,8 +244,10 @@ class NamespaceChecks(unittest.TestCase):
         self.write_domain("mcp", "erp")
         self.write_domain("mcp-gateway", "agents")
         self.write_ns("mcp-gateway-dev", "agents")
+        self.write_ns("mcp-dev", "erp")
         projects = copy.deepcopy(self.projects)
-        projects["erp"] = ("erp.yaml", {"spec": {"destinations": []}})
+        projects["agents"][1]["spec"]["destinations"].append({"namespace": "mcp-gateway-dev"})
+        projects["erp"] = ("erp.yaml", {"spec": {"destinations": [{"namespace": "mcp-dev"}]}})
         errors = self.run_checks(projects)
         self.assertEqual(errors, [])
 
@@ -251,6 +292,119 @@ class NamespaceChecks(unittest.TestCase):
             load_json(os.path.join(ROOT, "workloads/_template/domain.json"))
             gc.collect()
         self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
+
+
+class DomainNamespacesApp(unittest.TestCase):
+    """Application/dev-namespaces: rendered resources must set metadata.namespace within permitted namespaces."""
+
+    def setUp(self):
+        self.app = load(os.path.join(ROOT, "clusters/aks-eastus2-01/dev/apps/namespaces.yaml"))
+        self.project = load(os.path.join(PROJECTS, "domain-namespaces.yaml"))
+
+    @staticmethod
+    def resource(kind, namespace=None, name="x"):
+        meta = {"name": name}
+        if namespace:
+            meta["namespace"] = namespace
+        return {"apiVersion": "v1", "kind": kind, "metadata": meta}
+
+    def check(self, docs):
+        errors = []
+        dest = self.app["spec"]["destination"]
+        va.check_rendered_namespaces(
+            "namespaces.yaml", "dev-namespaces", "domain-namespaces", self.project["spec"], dest,
+            "clusters/aks-eastus2-01/dev/namespaces", lambda p, m: errors.append(m), render=lambda _: docs,
+        )
+        return errors
+
+    def test_domain_namespaces_app_resources_in_permitted_namespaces_pass(self):
+        self.assertEqual(self.app["spec"]["destination"]["namespace"], "agent-registry-dev")
+        docs = [self.resource("Namespace", name="specialist-dev"),
+                self.resource("ResourceQuota", "specialist-dev"),
+                self.resource("LimitRange", "orchestrator-dev")]
+        self.assertEqual(self.check(docs), [])
+
+    def test_domain_namespaces_app_resource_in_nonpermitted_namespace_fails(self):
+        docs = [self.resource("ResourceQuota", "specialist-dev"),
+                self.resource("ResourceQuota", "kube-system")]
+        errors = self.check(docs)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("kube-system", errors[0])
+
+    def test_domain_namespaces_app_resource_without_namespace_fails(self):
+        errors = self.check([self.resource("LimitRange")])
+        self.assertTrue(any("must set metadata.namespace" in e for e in errors), errors)
+
+    def test_domain_namespaces_app_other_kind_fails(self):
+        errors = self.check([self.resource("ConfigMap", "specialist-dev")])
+        self.assertTrue(any("ConfigMap" in e and "not allowed" in e for e in errors), errors)
+
+    def test_render_error_fails(self):
+        def boom(_):
+            raise subprocess.CalledProcessError(1, "kubectl", stderr="bad kustomization")
+        errors = []
+        va.check_rendered_namespaces("n.yaml", "a", "p", self.project["spec"], {"server": va.IN_CLUSTER},
+                                     "x", lambda p, m: errors.append(m), render=boom)
+        self.assertTrue(any("bad kustomization" in e for e in errors), errors)
+
+    def test_omitted_destination_namespace_fails(self):
+        dests = self.project["spec"]["destinations"]
+        self.assertFalse(va.destination_permitted(dests, va.IN_CLUSTER, "", ""))
+        self.assertFalse(va.destination_permitted([], va.IN_CLUSTER, "", ""))
+        self.assertTrue(va.destination_permitted(dests, va.IN_CLUSTER, "", "agent-registry-dev"))
+        app = copy.deepcopy(self.app)
+        del app["spec"]["destination"]["namespace"]
+        self.assertFalse(va.destination_permitted(
+            dests, app["spec"]["destination"]["server"], "", app["spec"]["destination"].get("namespace", "")))
+
+    @unittest.skipUnless(shutil.which("kubectl"), "kubectl not installed")
+    def test_repo_namespaces_dir_renders_and_passes(self):
+        errors = []
+        va.check_rendered_namespaces(
+            "namespaces.yaml", "dev-namespaces", "domain-namespaces", self.project["spec"],
+            self.app["spec"]["destination"], self.app["spec"]["source"]["path"], lambda p, m: errors.append(m))
+        self.assertEqual(errors, [])
+
+    def test_repo_dev_namespaces_app_uses_domain_namespaces_project(self):
+        self.assertEqual(self.app["spec"]["project"], "domain-namespaces")
+        self.assertNotIn("directory", self.app["spec"]["source"])
+
+
+class RetireAppsProject(unittest.TestCase):
+    """Design row 7: the legacy `apps` project and `workloads` domain value are gone."""
+
+    def test_no_apps_appproject_manifest(self):
+        self.assertFalse(os.path.exists(os.path.join(PROJECTS, "apps.yaml")))
+        names = {load(os.path.join(PROJECTS, f))["metadata"]["name"] for f in os.listdir(PROJECTS) if f.endswith(".yaml")}
+        self.assertNotIn("apps", names)
+
+    def test_no_application_or_appset_uses_project_apps(self):
+        for base, _, files in os.walk(os.path.join(ROOT, "clusters")):
+            for fname in files:
+                if not fname.endswith((".yaml", ".yml")):
+                    continue
+                with open(os.path.join(base, fname)) as f:
+                    for doc in yaml.safe_load_all(f):
+                        if not isinstance(doc, dict) or doc.get("kind") not in ("Application", "ApplicationSet"):
+                            continue
+                        spec = doc.get("spec") or {}
+                        project = spec.get("project") or ((spec.get("template") or {}).get("spec") or {}).get("project")
+                        self.assertNotEqual(project, "apps", os.path.join(base, fname))
+
+    def test_no_workloads_domain_label_value_in_repo(self):
+        needle = "spudossity.io/domain: " + "workloads"  # concatenated so this file does not match itself
+        out = subprocess.run(["git", "grep", "-n", "-F", needle], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertEqual(out.stdout, "")
+
+    def test_temporal_ingress_allows_only_agents_domain(self):
+        policy = load(os.path.join(ROOT, "apps/temporal/base/networkpolicy.yaml"))
+        values = [
+            peer["namespaceSelector"]["matchLabels"]["spudossity.io/domain"]
+            for rule in policy["spec"]["ingress"] for peer in rule["from"]
+            if "spudossity.io/domain" in ((peer.get("namespaceSelector") or {}).get("matchLabels") or {})
+        ]
+        self.assertEqual(values, ["agents"])
 
 
 if __name__ == "__main__":
