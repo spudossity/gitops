@@ -32,6 +32,7 @@ images:
     target: mirror/mirror.gcr.io/temporalio/temporal:1.11.0
   - source: ghcr.io/renovatebot/renovate:45.48.4
     target: mirror/ghcr.io/renovatebot/renovate:45.48.4
+    digest: sha256:ad7605ec4d733e974d8ae5b66bea866d3bba1ea740950600b348c6600965db79
   - source: docker.io/envoyproxy/gateway@sha256:2a44052a88f02ae07e693543b19f88a8b800e6487433b9ec63d3eefff05cf9fd
     target: mirror/docker.io/envoyproxy/gateway:v1.10.1
   - source: docker.io/envoyproxy/envoy@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded

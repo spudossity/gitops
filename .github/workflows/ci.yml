@@ -178,13 +178,20 @@ jobs:
           kubectl kustomize apps/gateway/base > "$RUNNER_TEMP/gateway-base.yaml"
           kubectl kustomize apps/gateway/overlays/aks-eastus2-01 > "$RUNNER_TEMP/gateway-rendered.yaml"
           python - "$RUNNER_TEMP/gateway-base.yaml" "$RUNNER_TEMP/gateway-rendered.yaml" <<'PY'
+          import re
           import sys
 
           import yaml
 
           with open("mirror/images.yaml") as f:
               cfg = yaml.safe_load(f)
-          all_mirrored = {cfg["registry"] + "/" + e["target"] for e in cfg["images"]}
+          renovate = [e for e in cfg["images"] if e["target"].startswith("mirror/ghcr.io/renovatebot/renovate:")]
+          assert len(renovate) == 1, "expected one Renovate mirror entry"
+          renovate = renovate[0]
+          renovate_digest = renovate.get("digest", "")
+          assert renovate["source"] == renovate["target"].removeprefix("mirror/"), renovate
+          assert re.fullmatch(r"sha256:[0-9a-f]{64}", renovate_digest), renovate
+          renovate_hook_image = cfg["registry"] + "/" + renovate["target"] + "@" + renovate_digest
           expected = set()
           for e in cfg["images"]:
               if e["source"].startswith("docker.io/envoyproxy/") and "@sha256:" in e["source"]:
@@ -233,8 +240,10 @@ jobs:
                       spec = d.get("spec") or {}
                       assert spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs"), (path, d["metadata"]["name"])
                   if d["kind"] == "Job" and d["metadata"]["name"] == "prune-stale-controller-ns-proxy" and not path.endswith("gateway-base.yaml"):
+                      assert d["metadata"].get("namespace") == "envoy-gateway-system", (path, d["metadata"].get("namespace"))
+                      assert (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/hook") == "PostSync", (path, d["metadata"])
                       walk(d["spec"], hook_images)
-                      assert hook_images and hook_images <= all_mirrored, (path, hook_images)
+                      assert hook_images == {renovate_hook_image}, (path, hook_images)
                   elif d["kind"] in ("Deployment", "Job"):
                       assert d["metadata"]["labels"]["app.kubernetes.io/version"] == "v1.10.1"
                       walk(d["spec"])

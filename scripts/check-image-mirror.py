@@ -96,6 +96,13 @@ def main():
     registry = allowlist["registry"]
     prefix = f"{registry}/{MIRROR_PREFIX_PATH}"
     allowed = {f"{registry}/{entry['target']}" for entry in allowlist["images"]}
+    # A workload may also name the exact digest that a mirrored source is pinned to.
+    for entry in allowlist["images"]:
+        digest = entry.get("digest")
+        if "@sha256:" in entry["source"]:
+            digest = entry["source"].split("@", 1)[1]
+        if digest:
+            allowed.add(f"{registry}/{entry['target']}@{digest}")
 
     failed = False
     for path, key, entry in remote_resources():
@@ -124,7 +131,7 @@ def main():
                 failed = True
             else:
                 print(f"ok {path}: {image}")
-    print(f"checked {checked} image reference(s) against {len(allowed)} allowlisted image(s)")
+    print(f"checked {checked} image reference(s) against {len(allowlist["images"])} allowlisted image(s)")
     if checked == 0:
         print("::error::no container images found in any rendered input")
         failed = True
