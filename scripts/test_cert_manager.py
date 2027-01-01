@@ -23,7 +23,7 @@ def render(directory):
 
 
 class CertManagerTest(unittest.TestCase):
-    def test_cert_manager_gateway_api_solver_and_staging_issuer(self):
+    def test_cert_manager_gateway_api_solver_and_letsencrypt_issuers(self):
         rendered = {
             d: render(d)
             for d in (
@@ -69,12 +69,20 @@ class CertManagerTest(unittest.TestCase):
             d for d in rendered["apps/cert-manager/overlays/aks-eastus2-01"] + rendered["apps/gateway/overlays/aks-eastus2-01"]
             if d["kind"] in ("ClusterIssuer", "Issuer")
         ]
-        self.assertEqual([(d["kind"], d["metadata"]["name"]) for d in issuers], [("ClusterIssuer", "letsencrypt-staging")])
-        acme = issuers[0]["spec"]["acme"]
-        self.assertEqual(acme["server"], "https://acme-staging-v02.api.letsencrypt.org/directory")
-        self.assertEqual(acme["solvers"], [{"http01": {"gatewayHTTPRoute": {"parentRefs": [
-            {"name": "public", "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
-        ]}}}])
+        self.assertEqual([(d["kind"], d["metadata"]["name"]) for d in issuers], [("ClusterIssuer", "letsencrypt-staging"), ("ClusterIssuer", "letsencrypt")])
+        servers = {
+            "letsencrypt-staging": "https://acme-staging-v02.api.letsencrypt.org/directory",
+            "letsencrypt": "https://acme-v02.api.letsencrypt.org/directory",
+        }
+        secrets = set()
+        for issuer in issuers:
+            acme = issuer["spec"]["acme"]
+            self.assertEqual(acme["server"], servers[issuer["metadata"]["name"]])
+            self.assertEqual(acme["solvers"], [{"http01": {"gatewayHTTPRoute": {"parentRefs": [
+                {"name": "public", "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
+            ]}}}])
+            secrets.add(acme["privateKeySecretRef"]["name"])
+        self.assertEqual(len(secrets), 2)
         platform = load("clusters/aks-eastus2-01/platform/projects/platform.yaml")["spec"]
         self.assertIn({"group": "cert-manager.io", "kind": "ClusterIssuer"}, platform["clusterResourceWhitelist"])
 
@@ -102,7 +110,7 @@ class CertManagerTest(unittest.TestCase):
         self.assertEqual(cert["metadata"]["name"], "public-tls")
         self.assertEqual(cert["metadata"].get("namespace"), "gateway")
         self.assertEqual(cert["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave"), "2")
-        self.assertEqual(cert["spec"]["issuerRef"], {"kind": "ClusterIssuer", "name": "letsencrypt-staging"})
+        self.assertEqual(cert["spec"]["issuerRef"], {"kind": "ClusterIssuer", "name": "letsencrypt"})
         hostname = load("apps/gateway/hostname/hostname.yaml")["data"]["hostname"]
         self.assertEqual(cert["spec"]["dnsNames"], [hostname])
 
