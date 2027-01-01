@@ -290,7 +290,7 @@ class GamesRouteException(unittest.TestCase):
         self.assertTrue(any("missing URLRewrite" in e for e in self.errs(route)))
 
     def test_games_route_other_path_is_rejected(self):
-        self.assertTrue(any("path must be" in e for e in self.errs(games_route(path="/games/sudoku"))))
+        self.assertTrue(any("path must be" in e for e in self.errs(games_route(path="/games/other"))))
 
     def test_games_route_still_requires_security_headers(self):
         route = games_route()
