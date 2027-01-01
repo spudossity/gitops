@@ -49,5 +49,7 @@ spec:
       kind: ReferenceGrant
     - group: gateway.networking.k8s.io
       kind: BackendTLSPolicy
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
     - group: gateway.envoyproxy.io
       kind: '*'

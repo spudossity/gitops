@@ -33,6 +33,7 @@ class ProjectsTest(unittest.TestCase):
                 "UDPRoute",
                 "ReferenceGrant",
                 "BackendTLSPolicy",
+                "ListenerSet",
             )
         ]
         denied += [
