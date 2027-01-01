@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - ../../base
   - clusterissuer-letsencrypt-staging.yaml
+  - clusterissuer-letsencrypt.yaml
   - ../../../gateway/hostname
   - certificate-public-tls.yaml
 replacements:
