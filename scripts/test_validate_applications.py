@@ -17,6 +17,7 @@ va = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(va)
 
 APPSET = os.path.join(ROOT, "clusters/aks-eastus2-01/dev/apps/workloads.yaml")
+GAMES_APPSET = os.path.join(ROOT, "clusters/aks-eastus2-01/dev/apps/games.yaml")
 PROJECTS = os.path.join(ROOT, "clusters/aks-eastus2-01/platform/projects")
 
 
@@ -30,17 +31,19 @@ class DomainChecks(unittest.TestCase):
         self.appset = load(APPSET)
         self.projects = {
             n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml")))
-            for n in ("agents", "domain-namespaces")
+            for n in ("agents", "games", "domain-namespaces")
         }
+        self.games_appset = load(GAMES_APPSET)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = self.tmp.name
         self.apps = [
             d for d in os.listdir(os.path.join(ROOT, "workloads"))
-            if os.path.isdir(os.path.join(ROOT, "workloads", d)) and not d.startswith("_")
+            if os.path.isdir(os.path.join(ROOT, "workloads", d)) and not d.startswith("_") and d != "games"
         ]
         for app in self.apps:
             self.write_domain(app, "agents")
+        self.write_domain("games", "games")
 
     def write_domain(self, app, domain):
         os.makedirs(os.path.join(self.root, "workloads", app), exist_ok=True)
@@ -50,7 +53,7 @@ class DomainChecks(unittest.TestCase):
     def run_checks(self, appset=None, projects=None):
         errors = []
         va.check_appsets(
-            [("workloads.yaml", appset or self.appset)],
+            [("workloads.yaml", appset or self.appset), ("games.yaml", self.games_appset)],
             projects or self.projects,
             lambda path, msg: errors.append(f"{path}: {msg}"),
             root=self.root,
@@ -63,8 +66,9 @@ class DomainChecks(unittest.TestCase):
     def test_repo_domain_json_files_exist(self):
         domains, problems = va.load_domains(ROOT)
         self.assertEqual(problems, [])
-        self.assertEqual(sorted(domains), sorted(self.apps))
-        self.assertEqual(set(domains.values()), {"agents"})
+        self.assertEqual(sorted(domains), sorted(self.apps + ["games"]))
+        self.assertEqual({a for a, d in domains.items() if d == "agents"}, set(self.apps))
+        self.assertEqual(domains["games"], "games")
         self.assertEqual(load_json(os.path.join(ROOT, "workloads/_template/domain.json")), {"domain": "agents"})
 
     def test_all_six_applications_render_under_agents(self):
@@ -74,6 +78,20 @@ class DomainChecks(unittest.TestCase):
         paths = [d["path"] for d in self.appset["spec"]["generators"][0]["git"]["directories"] if not d.get("exclude")]
         self.assertEqual(len(paths), 6)
         self.assertEqual(sorted(p.split("/")[1] for p in paths), sorted(self.apps))
+
+    def test_games_appset_generates_only_dev_games(self):
+        self.assertEqual(self.games_appset["metadata"]["name"], "dev-games")
+        tpl = self.games_appset["spec"]["template"]
+        self.assertEqual(tpl["spec"]["project"], "games")
+        self.assertEqual(tpl["metadata"]["labels"]["spudossity.io/domain"], "games")
+        dirs = self.games_appset["spec"]["generators"][0]["git"]["directories"]
+        paths = [d["path"] for d in dirs if not d.get("exclude")]
+        self.assertEqual(paths, ["workloads/games/overlays/aks-eastus2-01/dev"])
+        self.assertIn({"path": "workloads/_*/overlays/*/*", "exclude": True}, dirs)
+
+    def test_agents_appset_does_not_list_games(self):
+        paths = [d["path"] for d in self.appset["spec"]["generators"][0]["git"]["directories"]]
+        self.assertFalse(any("games" in p for p in paths), paths)
 
     def test_appset_project_differs_from_domain_json_fails(self):
         self.write_domain("specialist", "erp")
@@ -142,7 +160,8 @@ def load_json(path):
 class NamespaceChecks(unittest.TestCase):
     def setUp(self):
         self.projects = {
-            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "domain-namespaces")
+            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml")))
+            for n in ("agents", "games", "domain-namespaces")
         }
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -265,11 +284,13 @@ class NamespaceChecks(unittest.TestCase):
     def test_valid_namespaces_pass(self):
         self.assertEqual(self.run_checks(), [])
 
-    def test_repo_all_six_namespaces_carry_agents_label(self):
+    def test_repo_all_seven_namespaces_carry_their_domain_label(self):
         found = va.load_namespaces(ROOT)
-        self.assertEqual(len(found), 6)
+        self.assertEqual(len(found), 7)
         for path, doc in found:
-            self.assertEqual(doc["metadata"]["labels"]["spudossity.io/domain"], "agents", path)
+            name = doc["metadata"]["name"]
+            expected = "games" if name == "games-dev" else "agents"
+            self.assertEqual(doc["metadata"]["labels"]["spudossity.io/domain"], expected, path)
         self.assertEqual(self.run_checks(root=ROOT), [])
 
     def test_namespace_label_differs_from_domain_json_fails(self):
@@ -328,7 +349,10 @@ class NamespaceChecks(unittest.TestCase):
         os.chdir(self.tmp.name)
         self.addCleanup(os.chdir, old)
         errors = []
-        va.check_appsets([("w.yaml", load(APPSET))], self.projects, lambda p, m: errors.append(m))
+        va.check_appsets(
+            [("w.yaml", load(APPSET)), ("g.yaml", load(GAMES_APPSET))],
+            self.projects, lambda p, m: errors.append(m),
+        )
         self.assertEqual(errors, [])
 
     def test_no_namespace_manifests_fails_instead_of_skipping(self):

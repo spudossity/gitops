@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: games
+  labels:
+    app.kubernetes.io/name: games
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: games
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: games
+    spec:
+      serviceAccountName: games
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: games
+          image: crspudossity.azurecr.io/apps/games:0.2.0
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /games/
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /games/
+              port: http
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

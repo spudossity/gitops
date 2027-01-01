@@ -133,6 +133,13 @@ spec:
       ports:
         - protocol: TCP
           port: 8089
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: games-dev
+      ports:
+        - protocol: TCP
+          port: 8080
 ---
 # First ingress policy that selects the controller. Keep every port it serves.
 apiVersion: networking.k8s.io/v1
