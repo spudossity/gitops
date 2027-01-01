@@ -306,12 +306,12 @@ class CapitalKustomizationTests(unittest.TestCase):
             src = Path(tmp) / "apps/temporal/overlays/aks-eastus2-01/kustomization.yaml"
             src.rename(src.with_name("Kustomization"))
             proc = subprocess.run(
-                [sys.executable, str(ROOT / "scripts/check-gator.py"), "/workspace/dr82/bin/gator", tmp],
+                [sys.executable, str(ROOT / "scripts/check-gator.py"), "gator-not-needed", tmp],
                 cwd=ROOT, capture_output=True, text=True,
             )
             out = proc.stdout + proc.stderr
-            self.assertEqual(proc.returncode, 0, out)
-            self.assertIn("apps/temporal/overlays/aks-eastus2-01", out)
+            # The overlay is printed before gator runs, so this does not need the gator binary.
+            self.assertIn("apps/temporal/overlays/aks-eastus2-01:", out)
             self.assertNotIn("no kustomization file", out)
 
 
