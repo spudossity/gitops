@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/spudossity/gitops/compare/v0.3.3...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* add agents and domain-namespaces AppProjects; Temporal accepts agents ([#235](https://github.com/spudossity/gitops/issues/235)) ([240c7c0](https://github.com/spudossity/gitops/commit/240c7c05bdf72566e3bdf958fc7bc33e60b5930b)), refs [#229](https://github.com/spudossity/gitops/issues/229)
+
 ## [0.3.3](https://github.com/spudossity/gitops/compare/v0.3.2...v0.3.3) (2027-01-01)
 
 
