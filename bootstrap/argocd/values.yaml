@@ -132,3 +132,9 @@ redis-ha:
       rollingUpdate:
         maxSurge: 0
         maxUnavailable: 1
+
+# Terminate a sync that stays Running longer than 600s. Merging this changes
+# the application-controller cmd-params checksum and rolls that single pod.
+configs:
+  params:
+    controller.sync.timeout.seconds: "600"

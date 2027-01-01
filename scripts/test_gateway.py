@@ -1,5 +1,7 @@
+import copy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -353,6 +355,100 @@ class GatewayTest(unittest.TestCase):
         for rule in role["rules"]:
             self.assertEqual(rule["verbs"], ["delete"])
             self.assertTrue(rule.get("resourceNames"), rule)
+
+    def ci_gateway_check(self, base, overlay):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
+        step = next(s for s in steps if s.get("name") == "Check Envoy Gateway add-on renders pinned images and standard CRDs")
+        lines = step["run"].splitlines()
+        start = next(i for i, line in enumerate(lines) if line.endswith("<<'PY'")) + 1
+        end = lines.index("PY", start)
+        return subprocess.run(
+            [sys.executable, "-", str(base), str(overlay)],
+            input=chr(10).join(lines[start:end]), cwd=ROOT, capture_output=True, text=True,
+        )
+
+    def test_prune_hook_ci_allowance_is_limited_to_renovate_and_envoy_namespace(self):
+        base_docs = self.render("apps/gateway/base")
+        overlay_docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        cfg = yaml.safe_load((ROOT / "mirror/images.yaml").read_text())
+        entry = next(e for e in cfg["images"] if e["target"].startswith("mirror/ghcr.io/renovatebot/renovate:"))
+        expected = cfg["registry"] + "/" + entry["target"] + "@" + entry["digest"]
+        self.assertRegex(expected, r"@sha256:[0-9a-f]{64}$")
+
+        def prune_job(docs):
+            return next(d for d in docs if d["kind"] == "Job" and d["metadata"]["name"] == "prune-stale-controller-ns-proxy")
+
+        job = prune_job(overlay_docs)
+        self.assertEqual(job["metadata"].get("namespace"), "envoy-gateway-system")
+        self.assertEqual(job["spec"]["template"]["spec"]["containers"][0]["image"], expected)
+
+        # Keep the actual CRD definitions and non-CRD resources, dropping CRD schemas to speed up mutations.
+        def compact(docs):
+            result = []
+            for d in docs:
+                if d["kind"] == "CustomResourceDefinition":
+                    d = {**d, "spec": {"group": d["spec"]["group"]}}
+                result.append(d)
+            return result
+
+        base_docs = compact(base_docs)
+        without_job = [d for d in compact(overlay_docs) if d is not job]
+        dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+        base_text = yaml.dump_all(base_docs, Dumper=dumper)
+        prefix = yaml.dump_all(without_job, Dumper=dumper)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "gateway-base.yaml"
+            overlay = Path(tmp) / "gateway-rendered.yaml"
+            base.write_text(base_text)
+
+            def check(candidate):
+                overlay.write_text(prefix + "---" + chr(10) + yaml.dump(candidate, Dumper=dumper))
+                return self.ci_gateway_check(base, overlay)
+
+            ok = check(job)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+            mutations = []
+            for image in (
+                "crspudossity.azurecr.io/mirror/quay.io/argoproj/argocd:v3.6.7",
+                cfg["registry"] + "/" + entry["target"],
+                cfg["registry"] + "/" + entry["target"] + "@sha256:" + "0" * 64,
+                "ghcr.io/renovatebot/renovate:45.48.4",
+            ):
+                mutations.append(("image " + image, lambda j, image=image: j["spec"]["template"]["spec"]["containers"][0].update(image=image)))
+            mutations.extend([
+                ("other namespace", lambda j: j["metadata"].update(namespace="gateway")),
+                ("missing namespace", lambda j: j["metadata"].pop("namespace")),
+                ("not a hook", lambda j: j["metadata"]["annotations"].pop("argocd.argoproj.io/hook")),
+                ("other job", lambda j: j["metadata"].update(name="another-job")),
+            ])
+            for name, mutate in mutations:
+                with self.subTest(mutation=name):
+                    candidate = copy.deepcopy(job)
+                    mutate(candidate)
+                    result = check(candidate)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertRegex(result.stderr, r"AssertionError|KeyError")
+
+            check(job)
+            base.write_text(base_text + "---" + chr(10) + yaml.dump(job, Dumper=dumper))
+            result = self.ci_gateway_check(base, overlay)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "image.yaml"
+            checker = [sys.executable, str(ROOT / "scripts/check-image-mirror.py"), str(ROOT / "mirror/images.yaml"), str(manifest)]
+            for image, success in (
+                (expected, True),
+                (cfg["registry"] + "/" + entry["target"] + "@sha256:" + "0" * 64, False),
+                (cfg["registry"] + "/" + entry["target"] + "@invalid", False),
+            ):
+                with self.subTest(mirror_image=image):
+                    manifest.write_text(yaml.safe_dump({"image": image}))
+                    result = subprocess.run(checker, cwd=ROOT, capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
