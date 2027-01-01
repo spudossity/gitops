@@ -15,6 +15,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               spudossity.io/domain: workloads
+        - namespaceSelector:
+            matchLabels:
+              spudossity.io/domain: agents
         - podSelector: {}
       ports:
         - protocol: TCP
