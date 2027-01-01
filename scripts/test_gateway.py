@@ -627,6 +627,80 @@ class GatewayTest(unittest.TestCase):
             self.effective_images_for_gateways(missing_class_ref)
 
 
+class GamesGatewayPortPairTest(unittest.TestCase):
+    """gateway/envoy-egress and games-dev ingress must name games-dev/gateway and the container port."""
+
+    @staticmethod
+    def load_docs(rel):
+        with open(ROOT / rel) as f:
+            return [d for d in yaml.safe_load_all(f) if d]
+
+    def container_ports(self):
+        deployment = self.load_docs("workloads/games/base/deployment.yaml")[0]
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        return {p["containerPort"] for c in containers for p in c.get("ports", [])}
+
+    def egress_ports(self, docs):
+        policy = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "envoy-egress")
+        found = set()
+        for rule in policy["spec"]["egress"]:
+            for peer in rule.get("to", []):
+                if peer.get("namespaceSelector", {}).get("matchLabels", {}).get(
+                        "kubernetes.io/metadata.name") == "games-dev":
+                    found |= {p["port"] for p in rule.get("ports", []) if p.get("protocol", "TCP") == "TCP"}
+        return found
+
+    def ingress_ports(self, docs):
+        found = set()
+        for policy in docs:
+            if policy["kind"] != "NetworkPolicy":
+                continue
+            for rule in policy["spec"].get("ingress", []):
+                for peer in rule.get("from", []):
+                    if peer.get("namespaceSelector", {}).get("matchLabels", {}).get(
+                            "kubernetes.io/metadata.name") == "gateway":
+                        found |= {p["port"] for p in rule.get("ports", []) if p.get("protocol", "TCP") == "TCP"}
+        return found
+
+    def gateway_docs(self):
+        return self.load_docs("apps/gateway/base/networkpolicy.yaml")
+
+    def games_docs(self):
+        return self.load_docs("workloads/games/base/networkpolicy.yaml")
+
+    def test_games_gateway_egress_and_ingress_ports_agree_with_container_port(self):
+        container = self.container_ports()
+        self.assertEqual(len(container), 1, container)
+        self.assertEqual(self.egress_ports(self.gateway_docs()), container)
+        self.assertEqual(self.ingress_ports(self.games_docs()), container)
+
+    def test_games_missing_gateway_egress_peer_fails(self):
+        docs = self.gateway_docs()
+        policy = next(d for d in docs if d["metadata"]["name"] == "envoy-egress")
+        policy["spec"]["egress"] = [
+            r for r in policy["spec"]["egress"]
+            if not any(p.get("namespaceSelector", {}).get("matchLabels", {}).get(
+                "kubernetes.io/metadata.name") == "games-dev" for p in r.get("to", []))
+        ]
+        self.assertNotEqual(self.egress_ports(docs), self.container_ports())
+
+    def test_games_missing_ingress_from_gateway_fails(self):
+        docs = self.games_docs()
+        for d in docs:
+            d["spec"]["ingress"] = []
+        self.assertNotEqual(self.ingress_ports(docs), self.container_ports())
+
+    def test_games_port_mismatch_fails(self):
+        docs = self.gateway_docs()
+        policy = next(d for d in docs if d["metadata"]["name"] == "envoy-egress")
+        for rule in policy["spec"]["egress"]:
+            for p in rule.get("to", []):
+                if p.get("namespaceSelector", {}).get("matchLabels", {}).get(
+                        "kubernetes.io/metadata.name") == "games-dev":
+                    rule["ports"] = [{"protocol": "TCP", "port": 9090}]
+        self.assertNotEqual(self.egress_ports(docs), self.container_ports())
+
+
 if __name__ == "__main__":
     unittest.main()
 

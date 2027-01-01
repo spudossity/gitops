@@ -1,0 +1,26 @@
+# Deny all egress; allow ingress only from the gateway's Envoy proxy pods on the container port.
+# gateway/envoy-egress must carry the matching egress peer for games-dev on the same port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/name: games
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gateway
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: envoy
+              app.kubernetes.io/component: proxy
+              gateway.networking.k8s.io/gateway-name: public
+      ports:
+        - protocol: TCP
+          port: 8080
