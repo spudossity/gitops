@@ -27,10 +27,13 @@ spec:
         - ipBlock:
             cidr: 0.0.0.0/0
       ports:
+        # Envoy Gateway v1.10.1 shifts listener ports below 1024 by +10000
+        # unless useListenerPortAsContainerPort is true. NetworkPolicy matches
+        # the container port, so 80/443 arrive as 10080/10443.
         - protocol: TCP
-          port: 80
+          port: 10080
         - protocol: TCP
-          port: 443
+          port: 10443
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -55,6 +58,14 @@ spec:
 ---
 # Proxy pods are in gateway (GatewayNamespace mode). Restrict their egress to
 # DNS, xDS, and the HTTP-01 solver.
+# Each opted-in app adds one egress rule on this policy:
+#   - to:
+#       - namespaceSelector:
+#           matchLabels:
+#             kubernetes.io/metadata.name: <app-namespace>
+#     ports:
+#       - protocol: TCP
+#         port: <HTTPRoute backend port>
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -72,6 +83,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
       ports:
         - protocol: UDP
           port: 53

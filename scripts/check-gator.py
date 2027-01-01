@@ -384,6 +384,57 @@ def check_httproute(route, app, docs, rel):
     return errors
 
 
+
+def route_backends(route):
+    default_ns = _meta(route).get("namespace")
+    backends = []
+    for rule in (route.get("spec") or {}).get("rules") or []:
+        for backend in rule.get("backendRefs") or []:
+            if backend.get("kind", "Service") != "Service":
+                continue
+            backends.append((backend.get("namespace") or default_ns, backend.get("name"), backend.get("port")))
+    return backends
+
+
+def proxy_egress_allows(policy, namespace, port):
+    if not policy or not namespace or port is None:
+        return False
+    for rule in (policy.get("spec") or {}).get("egress") or []:
+        ports = rule.get("ports")
+        if ports and not any(
+            p.get("port") == port and p.get("protocol", "TCP") == "TCP" for p in ports
+        ):
+            continue
+        peers = rule.get("to")
+        if not peers:
+            return True
+        for peer in peers:
+            selector = peer.get("namespaceSelector")
+            if selector is None:
+                continue
+            labels = selector.get("matchLabels") or {}
+            if not labels and not selector.get("matchExpressions"):
+                return True
+            if labels.get("kubernetes.io/metadata.name") == namespace:
+                return True
+    return False
+
+
+def check_proxy_egress_for_routes(egress, routes):
+    errors = []
+    for route, rel in routes:
+        if is_platform_redirect(route):
+            continue
+        name = _meta(route).get("name")
+        for namespace, backend, port in route_backends(route):
+            if not proxy_egress_allows(egress, namespace, port):
+                errors.append(
+                    f"{rel}: HTTPRoute {name} backend {namespace}/{backend} port {port} "
+                    "has no matching gateway/envoy-egress rule"
+                )
+    return errors
+
+
 def check_hsts(docs, rel):
     policies = [
         d for d in docs
@@ -436,8 +487,8 @@ def check_internet_ingress(docs, rel):
                     for peer in peers
                 )
                 ports = set(_ports(rule))
-                if not only_world or ports != {("TCP", 80), ("TCP", 443)}:
-                    errors.append(f"{rel}: NetworkPolicy gateway/gateway-internet-ingress allows internet ingress outside TCP 80 and 443")
+                if not only_world or ports != {("TCP", 10080), ("TCP", 10443)}:
+                    errors.append(f"{rel}: NetworkPolicy gateway/gateway-internet-ingress allows internet ingress outside TCP 10080 and 10443")
             else:
                 errors.append(f"{rel}: NetworkPolicy {ns}/{name}: internet ingress is only allowed on gateway/gateway-internet-ingress")
     return errors
@@ -472,6 +523,13 @@ def check_gateway_network_baseline(docs, rel):
         return []
     errors = []
     policies = {( _meta(d).get("namespace"), _meta(d).get("name")): d for d in docs if d.get("kind") == "NetworkPolicy"}
+    internet = policies.get(("gateway", "gateway-internet-ingress"))
+    internet_ports = set()
+    if internet:
+        for rule in (internet.get("spec") or {}).get("ingress") or []:
+            internet_ports.update(_ports(rule))
+    if internet_ports != {("TCP", 10080), ("TCP", 10443)}:
+        errors.append(f"{rel}: gateway internet ingress must allow TCP 10080 and 10443")
     solver = policies.get(("gateway", "allow-solver-from-envoy"))
     if not solver or not _policy_allows_port(solver, "ingress", 8089):
         errors.append(f"{rel}: gateway solver ingress on TCP 8089 from Envoy proxy pods is missing")
@@ -543,16 +601,17 @@ def check_cluster(gator, root, cluster):
         p for p in glob.glob(os.path.join(root, "apps", "*", "overlays", cluster))
         if os.path.isdir(p)
     )
+    kustomization_names = ("kustomization.yaml", "kustomization.yml", "Kustomization")
     missing = [
         os.path.relpath(p, root)
         for p in addon_dirs
-        if not any(os.path.isfile(os.path.join(p, name)) for name in ("kustomization.yaml", "kustomization.yml", "Kustomization"))
+        if not any(os.path.isfile(os.path.join(p, name)) for name in kustomization_names)
     ]
     if missing:
         return fail("add-on overlay directories have no kustomization file: " + ", ".join(missing))
     addon_overlays = sorted(
-        os.path.dirname(p)
-        for p in glob.glob(os.path.join(root, "apps", "*", "overlays", cluster, "kustomization.y*ml"))
+        p for p in addon_dirs
+        if any(os.path.isfile(os.path.join(p, name)) for name in kustomization_names)
     )
     if not addon_overlays:
         return fail(f"no apps/*/overlays/{cluster} found")
@@ -561,6 +620,8 @@ def check_cluster(gator, root, cluster):
     checked = []
     custom_failed = 0
     exposed_prefixes = []
+    exposed_routes = []
+    proxy_egress = None
     for overlay in overlays:
         rel = os.path.relpath(overlay, root)
         app = rel.split(os.sep)[1]
@@ -585,6 +646,7 @@ def check_cluster(gator, root, cluster):
         checked.append(rel)
         for route in [d for d in docs if d.get("kind") == "HTTPRoute" and not is_platform_redirect(route)]:
             exposed_prefixes.append((app, route_prefixes(route), rel))
+            exposed_routes.append((route, rel))
 
     addon_checked = []
     for overlay in addon_overlays:
@@ -601,6 +663,16 @@ def check_cluster(gator, root, cluster):
         addon_errors += check_addon_cilium(rel, docs)
         addon_errors += check_hsts(docs, rel)
         addon_errors += check_gateway_network_baseline(docs, rel)
+        if rel.startswith("apps/gateway/"):
+            proxy_egress = next(
+                (
+                    d for d in docs
+                    if d.get("kind") == "NetworkPolicy"
+                    and _meta(d).get("namespace") == "gateway"
+                    and _meta(d).get("name") == "envoy-egress"
+                ),
+                None,
+            )
         for route in [d for d in docs if d.get("kind") == "HTTPRoute"]:
             addon_errors += check_httproute(route, None, docs, rel)
         if addon_errors:
@@ -620,6 +692,12 @@ def check_cluster(gator, root, cluster):
                 overlap_errors.append(f"HTTPRoute prefixes overlap: {a} ({rel_a}) and {b} ({rel_b})")
     if overlap_errors:
         for e in overlap_errors:
+            fail(e)
+        custom_failed = 1
+
+    egress_errors = check_proxy_egress_for_routes(proxy_egress, exposed_routes)
+    if egress_errors:
+        for e in egress_errors:
             fail(e)
         custom_failed = 1
 

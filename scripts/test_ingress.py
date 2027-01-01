@@ -144,7 +144,7 @@ class IngressRouteTests(unittest.TestCase):
 
 
 class IngressNetworkAndServiceTests(unittest.TestCase):
-    def internet_policy(self, namespace="gateway", name="gateway-internet-ingress", ports=(80, 443)):
+    def internet_policy(self, namespace="gateway", name="gateway-internet-ingress", ports=(10080, 10443)):
         return {
             "kind": "NetworkPolicy",
             "metadata": {"name": name, "namespace": namespace},
@@ -154,11 +154,11 @@ class IngressNetworkAndServiceTests(unittest.TestCase):
             }]},
         }
 
-    def test_ingress_09_gateway_internet_ingress_80_443(self):
+    def test_ingress_09_gateway_internet_ingress_10080_10443(self):
         self.assertEqual(cg.check_internet_ingress([self.internet_policy()], "gateway"), [])
 
     def test_ingress_10_gateway_internet_ingress_extra_port(self):
-        self.assertTrue(cg.check_internet_ingress([self.internet_policy(ports=(80, 443, 8080))], "gateway"))
+        self.assertTrue(cg.check_internet_ingress([self.internet_policy(ports=(10080, 10443, 8080))], "gateway"))
 
     def test_ingress_11_internet_ingress_other_namespace(self):
         self.assertTrue(cg.check_internet_ingress([self.internet_policy(namespace="orchestrator-dev")], "other"))
@@ -229,6 +229,90 @@ class GatewayBaselineTests(unittest.TestCase):
             errors = cg.check_gateway_network_baseline(mutated, "apps/gateway/overlays/aks-eastus2-01")
             self.assertTrue(any(str(port) in e for e in errors), errors)
         self.assertTrue(ctrl)
+
+
+    def test_shifted_listener_ports_10080_10443(self):
+        docs = self.rendered()
+        policy = next(d for d in docs if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "gateway-internet-ingress")
+        ports = {p["port"] for rule in policy["spec"]["ingress"] for p in rule["ports"]}
+        self.assertEqual(ports, {10080, 10443})
+        self.assertEqual(cg.check_internet_ingress(docs, "apps/gateway/overlays/aks-eastus2-01"), [])
+        mutated = copy.deepcopy(docs)
+        policy = next(d for d in mutated if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "gateway-internet-ingress")
+        for rule in policy["spec"]["ingress"]:
+            for port in rule["ports"]:
+                if port["port"] == 10080:
+                    port["port"] = 80
+                elif port["port"] == 10443:
+                    port["port"] = 443
+        self.assertTrue(cg.check_internet_ingress(mutated, "apps/gateway/overlays/aks-eastus2-01"))
+        self.assertTrue(any("10080" in e for e in cg.check_gateway_network_baseline(mutated, "apps/gateway/overlays/aks-eastus2-01")))
+
+    def test_dns_egress_scoped_to_kube_dns(self):
+        docs = self.rendered()
+        policy = next(d for d in docs if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "envoy-egress")
+        dns = policy["spec"]["egress"][0]["to"][0]
+        self.assertEqual(dns["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "kube-system")
+        self.assertEqual(dns["podSelector"]["matchLabels"]["k8s-app"], "kube-dns")
+
+
+class ProxyEgressTests(unittest.TestCase):
+    def route_with_backend(self):
+        route = valid_route()
+        route["spec"]["rules"][0]["backendRefs"] = [{"name": "orchestrator", "port": 8080}]
+        return route
+
+    def egress(self, namespace=None, port=8080):
+        rules = []
+        if namespace:
+            rules.append({
+                "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}}}],
+                "ports": [{"protocol": "TCP", "port": port}],
+            })
+        return {
+            "kind": "NetworkPolicy",
+            "metadata": {"name": "envoy-egress", "namespace": "gateway"},
+            "spec": {"egress": rules},
+        }
+
+    def test_httproute_backend_without_proxy_egress_fails(self):
+        errors = cg.check_proxy_egress_for_routes(self.egress(), [(self.route_with_backend(), "workloads/orchestrator")])
+        self.assertTrue(any("no matching gateway/envoy-egress" in e for e in errors), errors)
+
+    def test_httproute_backend_with_proxy_egress_passes(self):
+        errors = cg.check_proxy_egress_for_routes(
+            self.egress("orchestrator-dev", 8080),
+            [(self.route_with_backend(), "workloads/orchestrator")],
+        )
+        self.assertEqual(errors, [])
+
+    def test_httproute_backend_wrong_egress_port_fails(self):
+        errors = cg.check_proxy_egress_for_routes(
+            self.egress("orchestrator-dev", 9090),
+            [(self.route_with_backend(), "workloads/orchestrator")],
+        )
+        self.assertTrue(errors)
+
+
+class CapitalKustomizationTests(unittest.TestCase):
+    def test_addon_overlay_named_Kustomization_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(ROOT / "apps", Path(tmp) / "apps")
+            shutil.copytree(ROOT / "workloads", Path(tmp) / "workloads")
+            for name in ("policies", "clusters"):
+                src = ROOT / name
+                if src.exists():
+                    shutil.copytree(src, Path(tmp) / name)
+            src = Path(tmp) / "apps/temporal/overlays/aks-eastus2-01/kustomization.yaml"
+            src.rename(src.with_name("Kustomization"))
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/check-gator.py"), "/workspace/dr82/bin/gator", tmp],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            out = proc.stdout + proc.stderr
+            self.assertEqual(proc.returncode, 0, out)
+            self.assertIn("apps/temporal/overlays/aks-eastus2-01", out)
+            self.assertNotIn("no kustomization file", out)
 
 
 class MissingKustomizationTests(unittest.TestCase):
