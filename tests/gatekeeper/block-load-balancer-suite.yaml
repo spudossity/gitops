@@ -1,0 +1,35 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+tests:
+  - name: block-load-balancer
+    template: ../../apps/gatekeeper-policies/base/upstream/general-block-loadbalancer-services.yaml.upstream
+    constraint: ../../apps/gatekeeper-policies/base/constraints/block-load-balancer.yaml
+    cases:
+      - name: allow-public-gateway
+        object: block-load-balancer/allow-public-gateway.yaml
+        assertions:
+          - violations: "no"
+      - name: deny-other-lb-in-gateway
+        object: block-load-balancer/deny-other-lb-in-gateway.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-public-gateway-without-label
+        object: block-load-balancer/deny-public-gateway-without-label.yaml
+        assertions:
+          - violations: "yes"
+  - name: block-nodeport-externalips
+    template: ../../apps/gatekeeper-policies/base/templates/block-nodeport-externalips.yaml
+    constraint: ../../apps/gatekeeper-policies/base/constraints/block-nodeport-externalips.yaml
+    cases:
+      - name: deny-nodeport
+        object: block-nodeport-externalips/deny-nodeport.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-nodeport-excluded-namespace
+        object: block-nodeport-externalips/deny-nodeport-excluded-namespace.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-externalips
+        object: block-nodeport-externalips/deny-externalips.yaml
+        assertions:
+          - violations: "yes"

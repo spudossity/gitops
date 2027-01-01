@@ -55,5 +55,19 @@ class ProjectsTest(unittest.TestCase):
         self.assertTrue(namespaced_permitted(spec, "gateway.networking.k8s.io", "HTTPRoute"))
 
 
+
+    def test_agents_project_blacklists_cert_manager_resources(self):
+        spec = yaml.safe_load((PROJECTS / "agents.yaml").read_text())["spec"]
+        for group, kind in (
+            ("cert-manager.io", "Certificate"),
+            ("cert-manager.io", "Issuer"),
+            ("cert-manager.io", "CertificateRequest"),
+            ("acme.cert-manager.io", "Order"),
+            ("acme.cert-manager.io", "Challenge"),
+        ):
+            with self.subTest(group=group, kind=kind):
+                self.assertFalse(namespaced_permitted(spec, group, kind))
+
+
 if __name__ == "__main__":
     unittest.main()

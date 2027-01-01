@@ -6,6 +6,7 @@ resources:
   - envoy-gateway.yaml.upstream  # vendored Envoy Gateway v1.10.1
   - ../hostname
   - gateway-namespace-rbac.yaml
+  - networkpolicy.yaml
 images:
   - name: docker.io/envoyproxy/gateway
     newName: crspudossity.azurecr.io/mirror/docker.io/envoyproxy/gateway
