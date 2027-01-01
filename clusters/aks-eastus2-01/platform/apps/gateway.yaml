@@ -4,7 +4,7 @@ metadata:
   name: gateway
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   project: platform
   source:
@@ -34,3 +34,4 @@ spec:
       name: envoy-gateway-topology-injector.envoy-gateway-system
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
+        - '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")'
