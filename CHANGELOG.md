@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/spudossity/gitops/compare/v0.3.2...v0.3.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **temporal:** raise frontend keepAliveMaxConnectionAge to 1h in dev ([#224](https://github.com/spudossity/gitops/issues/224)) ([60aaee7](https://github.com/spudossity/gitops/commit/60aaee7e10c90e8b5686ed9f6f3269c311776010))
+
 ## [0.3.2](https://github.com/spudossity/gitops/compare/v0.3.1...v0.3.2) (2026-12-31)
 
 
