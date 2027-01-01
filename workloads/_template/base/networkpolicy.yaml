@@ -1,0 +1,34 @@
+# Default-deny baseline. Only DNS and the cluster OTel collector are allowed out; no ingress.
+# Add Temporal, MCP, A2A and internet egress in the workload's own NetworkPolicy, naming each peer.
+# Do not add a domain-wide namespaceSelector: scripts/check-gator.py rejects it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/name: template-app
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-collector-cluster-collector
+      ports:
+        - protocol: TCP
+          port: 4317
