@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/spudossity/gitops/compare/v0.6.0...v0.7.0) (2027-01-01)
+
+
+### Features
+
+* require LimitRange with quota, pin domain project boundaries, reject empty CNP specs ([#252](https://github.com/spudossity/gitops/issues/252)) ([e223072](https://github.com/spudossity/gitops/commit/e223072b7a197796c34fb5139f09e96c4e135569))
+
 ## [0.6.0](https://github.com/spudossity/gitops/compare/v0.5.0...v0.6.0) (2027-01-01)
 
 
