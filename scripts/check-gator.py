@@ -2,8 +2,9 @@
 
 Usage: check-gator.py <gator-binary> [repo-root]
 
-For each cluster overlay apps/gatekeeper-policies/overlays/<cluster>, renders it and every
-workload overlay workloads/*/overlays/<cluster>/<env>,
+For each cluster overlay apps/gatekeeper-policies/overlays/<cluster>, renders it, every
+workload overlay workloads/*/overlays/<cluster>/<env>, and every add-on overlay
+apps/*/overlays/<cluster>,
 expands pod controllers into Pods (Gatekeeper Pod constraints only match kind Pod),
 and runs gator test. Fails on deny violations and on any gator or render error.
 warn/dryrun violations are printed as warnings. Then runs the gator verify suites in
@@ -286,6 +287,13 @@ def check_cluster(gator, root, cluster):
     if not overlays:
         return fail(f"no workloads/*/overlays/{cluster}/* found")
 
+    addon_overlays = sorted(
+        os.path.dirname(p)
+        for p in glob.glob(os.path.join(root, "apps", "*", "overlays", cluster, "kustomization.y*ml"))
+    )
+    if not addon_overlays:
+        return fail(f"no apps/*/overlays/{cluster} found")
+
     objects = []
     checked = []
     for overlay in overlays:
@@ -306,6 +314,21 @@ def check_cluster(gator, root, cluster):
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
         checked.append(rel)
+
+    addon_checked = []
+    for overlay in addon_overlays:
+        rel = os.path.relpath(overlay, root)
+        app = rel.split(os.sep)[1]
+        try:
+            docs = expand(render(overlay), app)
+        except RuntimeError as exc:
+            return fail(str(exc))
+        if not docs:
+            return fail(f"{rel} rendered no resources")
+        pods = sum(1 for d in docs if d.get("kind") == "Pod")
+        print(f"{rel}: {len(docs)} objects ({pods} Pods)")
+        objects += docs
+        addon_checked.append(rel)
 
     with tempfile.TemporaryDirectory() as tmp:
         policy_file = os.path.join(tmp, "policies.yaml")
@@ -348,12 +371,12 @@ def check_cluster(gator, root, cluster):
     if proc.returncode == 1 and deny_reported == 0:
         return fail("gator test exited 1 without reporting a deny violation")
     if denied:
-        print(f"gator: {denied} deny violation(s) in workloads {checked}")
+        print(f"gator: {denied} deny violation(s) in workloads {checked} and add-ons {addon_checked}")
         return 1
     warned = len(violations)
     print(
         f"ok gator {cluster}: {len(templates)} ConstraintTemplates, {len(constraints)} Constraints, "
-        f"workloads {checked}, {warned} warn/dryrun violation(s)"
+        f"workloads {checked}, add-ons {addon_checked}, {warned} warn/dryrun violation(s)"
     )
     return 0
 
