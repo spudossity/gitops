@@ -1,4 +1,6 @@
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -61,6 +63,75 @@ class GatewayTest(unittest.TestCase):
             '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")',
             expressions,
         )
+
+    def render(self, directory):
+        out = subprocess.run(
+            ["kubectl", "kustomize", str(ROOT / directory)],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        return [d for d in yaml.load_all(out, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) if d]
+
+    def test_gateway_hostname_propagates_to_listeners_and_certificate(self):
+        gateway = self.render("apps/gateway/overlays/aks-eastus2-01")
+        cert_manager = self.render("apps/cert-manager/overlays/aks-eastus2-01")
+        hostnames = [
+            d for d in gateway
+            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "ingress-hostname"
+        ]
+        self.assertEqual(len(hostnames), 1)
+        hostname = hostnames[0]["data"]["hostname"]
+
+        gateways = [d for d in gateway if d["kind"] == "Gateway"]
+        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in gateways], [("gateway", "public")])
+        listeners = {l["name"]: l for l in gateways[0]["spec"]["listeners"]}
+        self.assertEqual(sorted(listeners), ["http", "https"])
+        for listener in listeners.values():
+            self.assertEqual(listener.get("hostname"), hostname)
+
+        certificates = [d for d in cert_manager if d["kind"] == "Certificate" and d["metadata"]["name"] == "public-tls"]
+        self.assertEqual(len(certificates), 1)
+        self.assertEqual(certificates[0]["spec"]["dnsNames"], [hostname])
+
+        proxies = [d for d in gateway if d["kind"] == "EnvoyProxy"]
+        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in proxies], [("gateway", "gateway")])
+        service = proxies[0]["spec"]["provider"]["kubernetes"]["envoyService"]
+        self.assertEqual(service.get("type"), "ClusterIP")
+        self.assertEqual(service.get("name"), "public-gateway")
+        self.assertEqual(service.get("labels", {}).get("spudossity.io/ingress-entrypoint"), "true")
+        self.assertEqual(service.get("annotations", {}).get("service.beta.kubernetes.io/azure-pip-name"), "pip-aks-infra-dev-ingress")
+        self.assertEqual(service.get("annotations", {}).get("service.beta.kubernetes.io/azure-load-balancer-resource-group"), "rg-infra-dev")
+        self.assertNotIn("loadBalancerIP", service)
+
+        policies = [d for d in gateway if d["kind"] == "ClientTrafficPolicy" and d["metadata"]["name"] == "public-headers"]
+        self.assertEqual(len(policies), 1)
+        headers = policies[0]["spec"]["headers"]["lateResponseHeaders"]["set"]
+        self.assertIn({"name": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains"}, headers)
+
+        for docs in (gateway, cert_manager):
+            for d in docs:
+                if d["kind"] == "Service":
+                    spec = d.get("spec") or {}
+                    self.assertNotEqual(spec.get("type", "ClusterIP"), "LoadBalancer", d["metadata"]["name"])
+                    self.assertNotEqual(spec.get("type", "ClusterIP"), "NodePort", d["metadata"]["name"])
+                    self.assertFalse(spec.get("externalIPs"), d["metadata"]["name"])
+
+    def test_gateway_render_fails_without_hostname_file(self):
+        for overlay in ("apps/gateway/overlays/aks-eastus2-01", "apps/cert-manager/overlays/aks-eastus2-01"):
+            with self.subTest(overlay=overlay), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "repo"
+                shutil.copytree(ROOT / "apps", root / "apps")
+                (root / "apps/gateway/hostname/hostname.yaml").unlink()
+                result = subprocess.run(
+                    ["kubectl", "kustomize", str(root / overlay)],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_controller_deployment_has_cpu_limit(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        deployment = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway")
+        container = next(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "envoy-gateway")
+        self.assertEqual(container["resources"]["limits"].get("cpu"), "500m")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ resources:
   # https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
   - gateway-api.yaml.upstream  # vendored Gateway API v1.6.1 standard channel
   - envoy-gateway.yaml.upstream  # vendored Envoy Gateway v1.10.1
+  - ../hostname
 images:
   - name: docker.io/envoyproxy/gateway
     newName: crspudossity.azurecr.io/mirror/docker.io/envoyproxy/gateway
@@ -23,6 +24,10 @@ patches:
       kind: Job
       name: envoy-gateway-gateway-helm-certgen
   - path: patches/controller-sync-wave.yaml
+    target:
+      kind: Deployment
+      name: envoy-gateway
+  - path: patches/controller-cpu-limit.yaml
     target:
       kind: Deployment
       name: envoy-gateway

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-hostname
+  namespace: gateway
+  labels:
+    spudossity.io/replacement-copy: ingress-hostname-certificate
+data:
+  hostname: spudossity-aks-eastus2-01-dev.eastus2.cloudapp.azure.com

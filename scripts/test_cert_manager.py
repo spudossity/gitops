@@ -87,11 +87,27 @@ class CertManagerTest(unittest.TestCase):
         for directory in ("apps/cert-manager/base", "apps/cert-manager/overlays/aks-eastus2-01", "apps/gateway/overlays/aks-eastus2-01"):
             for d in rendered[directory]:
                 with self.subTest(directory=directory, kind=d["kind"], name=d["metadata"]["name"]):
-                    self.assertNotEqual(d["kind"], "Gateway")
                     if d["kind"] == "Service":
                         spec = d.get("spec") or {}
                         self.assertEqual(spec.get("type", "ClusterIP"), "ClusterIP")
                         self.assertFalse(spec.get("externalIPs"))
+
+    def test_public_tls_certificate_placement_wave_issuer_and_hostname(self):
+        gateway = render("apps/gateway/overlays/aks-eastus2-01")
+        cert_manager = render("apps/cert-manager/overlays/aks-eastus2-01")
+        self.assertEqual([d for d in gateway if d["kind"] == "Certificate"], [])
+        certificates = [d for d in cert_manager if d["kind"] == "Certificate"]
+        self.assertEqual(len(certificates), 1)
+        cert = certificates[0]
+        self.assertEqual(cert["metadata"]["name"], "public-tls")
+        self.assertEqual(cert["metadata"].get("namespace"), "gateway")
+        self.assertEqual(cert["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave"), "2")
+        self.assertEqual(cert["spec"]["issuerRef"], {"kind": "ClusterIssuer", "name": "letsencrypt-staging"})
+        hostname = next(
+            d for d in gateway
+            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "ingress-hostname"
+        )["data"]["hostname"]
+        self.assertEqual(cert["spec"]["dnsNames"], [hostname])
 
 
 if __name__ == "__main__":
