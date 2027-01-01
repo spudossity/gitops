@@ -1,4 +1,4 @@
-# Workload Namespaces, created ahead of the workloads themselves (project apps cannot create namespaces).
+# Workload Namespaces, created ahead of the workloads themselves (domain projects cannot create namespaces).
 # Pruning is disabled so removing an app never deletes its namespace.
 # Also owns each namespace's ResourceQuota and LimitRange.
 apiVersion: argoproj.io/v1alpha1

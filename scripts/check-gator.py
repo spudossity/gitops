@@ -184,8 +184,8 @@ def check_cilium(rel, doc):
     if "spec" in doc:
         rules.append(doc["spec"])
     if "specs" in doc:
-        if not isinstance(doc["specs"], list):
-            return [f"{label}: specs must be a list"]
+        if not isinstance(doc["specs"], list) or not doc["specs"]:
+            return [f"{label}: specs must be a non-empty list"]
         rules += doc["specs"]
     if not rules:
         return [f"{label}: has no spec"]

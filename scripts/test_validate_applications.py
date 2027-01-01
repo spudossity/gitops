@@ -153,7 +153,7 @@ class NamespaceChecks(unittest.TestCase):
         with open(os.path.join(self.root, "workloads", app, "domain.json"), "w") as f:
             json.dump({"domain": domain}, f)
 
-    def write_ns(self, name, domain=None, fname=None, quota=True):
+    def write_ns(self, name, domain=None, fname=None, quota=True, limitrange=True):
         d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
         os.makedirs(d, exist_ok=True)
         meta = {"name": name}
@@ -161,11 +161,23 @@ class NamespaceChecks(unittest.TestCase):
             meta["labels"] = {"spudossity.io/domain": domain}
         with open(os.path.join(d, (fname or name) + ".yaml"), "w") as f:
             yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": meta}, f)
+        docs = []
         if quota:
+            docs.append({"apiVersion": "v1", "kind": "ResourceQuota",
+                         "metadata": {"name": "compute", "namespace": name}})
+        if limitrange:
+            docs.append({"apiVersion": "v1", "kind": "LimitRange",
+                         "metadata": {"name": "container-defaults", "namespace": name}})
+        if docs:
             with open(os.path.join(d, name + "-quota.yaml"), "w") as f:
-                yaml.safe_dump({"apiVersion": "v1", "kind": "ResourceQuota",
-                                "metadata": {"name": "compute", "namespace": name}}, f)
+                yaml.safe_dump_all(docs, f)
         self.write_kustomization()
+
+    def extra_doc(self, ns, doc):
+        """Append a second document to <ns>-quota.yaml."""
+        with open(os.path.join(self.root, "clusters/c1/dev/namespaces", ns + "-quota.yaml"), "a") as f:
+            f.write("---\n")
+            yaml.safe_dump(doc, f)
 
     def write_kustomization(self, exclude=()):
         d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
@@ -186,8 +198,50 @@ class NamespaceChecks(unittest.TestCase):
         errors = self.run_checks()
         self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
 
-    def test_repo_every_workload_namespace_has_quota(self):
-        self.assertEqual(va.load_quotas(ROOT), {f"{a}-dev" for a in va.load_domains(ROOT)[0]})
+    def test_repo_every_workload_namespace_has_quota_and_limitrange(self):
+        expected = {f"{a}-dev" for a in va.load_domains(ROOT)[0]}
+        policies = va.load_policies(ROOT)
+        for kind in ("ResourceQuota", "LimitRange"):
+            self.assertEqual({ns: len(v) for ns, v in policies[kind].items()}, {ns: 1 for ns in expected}, kind)
+
+    def test_namespace_with_quota_but_no_limitrange_fails(self):
+        self.write_ns("specialist-dev", "agents", limitrange=False)
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no LimitRange" in e for e in errors), errors)
+        self.assertFalse(any("no ResourceQuota" in e for e in errors), errors)
+
+    def test_namespace_with_limitrange_but_no_quota_fails(self):
+        self.write_ns("specialist-dev", "agents", quota=False)
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
+
+    def test_duplicate_resourcequota_fails(self):
+        self.extra_doc("specialist-dev", {"apiVersion": "v1", "kind": "ResourceQuota",
+                                          "metadata": {"name": "second", "namespace": "specialist-dev"}})
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has 2 ResourceQuotas" in e for e in errors), errors)
+
+    def test_duplicate_limitrange_fails(self):
+        self.extra_doc("specialist-dev", {"apiVersion": "v1", "kind": "LimitRange",
+                                          "metadata": {"name": "second", "namespace": "specialist-dev"}})
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has 2 LimitRanges" in e for e in errors), errors)
+
+    def test_quota_requests_storage_fails(self):
+        path =os.path.join(self.root, "clusters/c1/dev/namespaces/specialist-dev-quota.yaml")
+        with open(path, "w") as f:
+            yaml.safe_dump_all([
+                {"kind": "ResourceQuota", "metadata": {"name": "compute", "namespace": "specialist-dev"},
+                 "spec": {"hard": {"requests.storage": "10Gi"}}},
+                {"kind": "LimitRange", "metadata": {"name": "d", "namespace": "specialist-dev"}},
+            ], f)
+        errors = self.run_checks()
+        self.assertTrue(any("requests.storage" in e for e in errors), errors)
+
+    def test_repo_quotas_do_not_request_storage(self):
+        for docs in va.load_policies(ROOT)["ResourceQuota"].values():
+            for doc in docs:
+                self.assertNotIn("requests.storage", doc["spec"]["hard"])
 
     def test_workload_without_namespace_file_fails(self):
         self.write_domain("billing", "agents")
@@ -368,6 +422,85 @@ class DomainNamespacesApp(unittest.TestCase):
     def test_repo_dev_namespaces_app_uses_domain_namespaces_project(self):
         self.assertEqual(self.app["spec"]["project"], "domain-namespaces")
         self.assertNotIn("directory", self.app["spec"]["source"])
+
+
+class DomainProjectBoundaries(unittest.TestCase):
+    """Every domain AppProject (all but platform and default) is pinned to the gitops repo, the in-cluster
+    server, no platform namespace, and a fixed clusterResourceWhitelist."""
+
+    def setUp(self):
+        names = sorted(f[:-5] for f in os.listdir(PROJECTS) if f.endswith(".yaml"))
+        self.projects = {n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in names}
+        self.domains = [n for n in names if n not in ("platform", "default")]
+
+    def check(self, projects=None):
+        errors = []
+        va.check_domain_boundaries(projects or self.projects, lambda p, m: errors.append(f"{p}: {m}"))
+        return errors
+
+    def mutated(self, name, fn):
+        projects = copy.deepcopy(self.projects)
+        fn(projects[name][1]["spec"])
+        return projects
+
+    def test_repo_domain_projects_pass(self):
+        self.assertEqual(sorted(self.domains), ["agents", "domain-namespaces"])
+        self.assertEqual(self.check(), [])
+
+    def test_extra_source_repo_fails_for_every_domain_project(self):
+        for n in self.domains:
+            for repo in ("https://github.com/other/repo.git", "https://github.com/spudossity/other.git",
+                         "https://github.com/spudossity/gitops", "*"):
+                errors = self.check(self.mutated(n, lambda s: s["sourceRepos"].append(repo)))
+                self.assertTrue(any("sourceRepos" in e for e in errors), (n, repo, errors))
+
+    def test_foreign_destination_server_fails_for_every_domain_project(self):
+        for n in self.domains:
+            for server in ("https://other-cluster.example.com", "*"):
+                errors = self.check(self.mutated(
+                    n, lambda s: s["destinations"].append({"server": server, "namespace": "specialist-dev"})))
+                self.assertTrue(any("must use server" in e for e in errors), (n, server, errors))
+            errors = self.check(self.mutated(
+                n, lambda s: s["destinations"].append({"name": "other", "namespace": "specialist-dev"})))
+            self.assertTrue(any("must use server" in e for e in errors), (n, errors))
+
+    def test_platform_namespace_destination_fails_for_every_domain_project(self):
+        platform = self.projects["platform"][1]["spec"]["destinations"]
+        namespaces = {d["namespace"] for d in platform} | {"kube-system", "default"}
+        self.assertIn("argocd", namespaces)
+        for n in self.domains:
+            for ns in sorted(namespaces):
+                errors = self.check(self.mutated(
+                    n, lambda s: s["destinations"].append({"server": va.IN_CLUSTER, "namespace": ns})))
+                self.assertTrue(any("platform namespace" in e for e in errors), (n, ns, errors))
+
+    def test_future_domain_project_is_checked(self):
+        projects = copy.deepcopy(self.projects)
+        projects["erp"] = ("erp.yaml", {"spec": {
+            "sourceRepos": ["https://github.com/other/repo.git"],
+            "destinations": [{"server": "https://x", "namespace": "argocd"}]}})
+        errors = self.check(projects)
+        for needle in ("sourceRepos", "must use server", "platform namespace"):
+            self.assertTrue(any(needle in e for e in errors), (needle, errors))
+
+    def test_agents_cluster_resource_whitelist_is_empty(self):
+        self.assertEqual(self.projects["agents"][1]["spec"]["clusterResourceWhitelist"], [])
+        for extra in ([{"group": "", "kind": "Namespace"}], [{"group": "*", "kind": "*"}]):
+            errors = self.check(self.mutated("agents", lambda s: s.update(clusterResourceWhitelist=extra)))
+            self.assertTrue(any("clusterResourceWhitelist" in e for e in errors), (extra, errors))
+        errors = self.check(self.mutated("agents", lambda s: s.pop("clusterResourceWhitelist")))
+        self.assertEqual(errors, [])
+
+    def test_domain_namespaces_cluster_resource_whitelist_is_namespace_only(self):
+        self.assertEqual(self.projects["domain-namespaces"][1]["spec"]["clusterResourceWhitelist"],
+                         [{"group": "", "kind": "Namespace"}])
+        for wl in (
+            [],
+            [{"group": "", "kind": "Namespace"}, {"group": "rbac.authorization.k8s.io", "kind": "ClusterRole"}],
+            [{"group": "*", "kind": "*"}],
+        ):
+            errors = self.check(self.mutated("domain-namespaces", lambda s: s.update(clusterResourceWhitelist=wl)))
+            self.assertTrue(any("clusterResourceWhitelist" in e for e in errors), (wl, errors))
 
 
 class RetireAppsProject(unittest.TestCase):
