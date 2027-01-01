@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - agent-registry-dev.yaml
+  - cluster-meta-dev.yaml
+  - dependency-steward-dev.yaml
+  - mcp-gateway-dev.yaml
+  - orchestrator-dev.yaml
+  - specialist-dev.yaml
+  - agent-registry-dev-quota.yaml
+  - cluster-meta-dev-quota.yaml
+  - dependency-steward-dev-quota.yaml
+  - mcp-gateway-dev-quota.yaml
+  - orchestrator-dev-quota.yaml
+  - specialist-dev-quota.yaml

@@ -8,6 +8,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 import jsonschema
@@ -183,6 +184,8 @@ def source_permitted(patterns, repo):
 
 
 def destination_permitted(destinations, server, name, namespace):
+    # Mirrors argo-cd util/argo/argo.go IsDestinationPermitted: an empty namespace is matched like any other
+    # value, so only a '*' pattern permits it.
     any_matched = False
     for d in destinations or []:
         d_name, d_server, d_ns = d.get("name", ""), d.get("server", ""), d.get("namespace", "")
@@ -325,12 +328,54 @@ def main():
         if not destination_permitted(pspec.get("destinations"), dest.get("server", ""), dest.get("name", ""), ns):
             error(path, f"Application/{name}: destination {dest.get('server') or dest.get('name')} namespace {ns} "
                         f"is not permitted by AppProject/{project}")
+        elif project == "domain-namespaces":
+            for src in sources:
+                if normalize(src.get("repoURL", "")) == normalize(GITOPS_REPO) and src.get("path"):
+                    check_rendered_namespaces(path, name, project, pspec, dest, src["path"], error)
 
     check_appsets(appsets, projects, error, root=ROOT)
     check_namespaces(ROOT, projects, error)
 
     print(f"checked {len(apps)} Application, {len(appsets)} ApplicationSet and {len(projects)} AppProject manifest(s)")
     return 1 if failed or not apps else 0
+
+
+def kustomize_render(directory):
+    """Render a kustomization directory with kubectl; returns the parsed documents."""
+    out = subprocess.run(["kubectl", "kustomize", directory], capture_output=True, text=True, check=True)
+    return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+
+CLUSTER_SCOPED_OK = ("Namespace",)
+NAMESPACED_OK = ("ResourceQuota", "LimitRange")
+
+
+def check_rendered_namespaces(path, name, project, pspec, dest, source_path, error, render=kustomize_render, root=None):
+    """Application in project domain-namespaces: destination.namespace is only an Argo anchor, so every rendered
+    namespaced resource must set metadata.namespace to a namespace the AppProject permits. Only Namespace may be
+    cluster-scoped."""
+    try:
+        docs = render(os.path.join(root or ROOT, source_path))
+    except (subprocess.CalledProcessError, OSError, yaml.YAMLError) as e:
+        detail = getattr(e, "stderr", None) or str(e)
+        error(path, f"Application/{name}: kubectl kustomize {source_path} failed: {detail.strip()}")
+        return
+    for doc in docs:
+        kind = doc.get("kind")
+        meta = doc.get("metadata") or {}
+        label = f"{kind}/{meta.get('name')}"
+        if kind in CLUSTER_SCOPED_OK:
+            continue
+        if kind not in NAMESPACED_OK:
+            error(path, f"Application/{name}: {label} in {source_path} "
+                        f"is not allowed (only {', '.join(CLUSTER_SCOPED_OK + NAMESPACED_OK)})")
+            continue
+        ns = meta.get("namespace")
+        if not ns:
+            error(path, f"Application/{name}: {label} in {source_path} must set metadata.namespace")
+        elif not destination_permitted(pspec.get("destinations"), dest.get("server", ""), dest.get("name", ""), ns):
+            error(path, f"Application/{name}: {label} in {source_path} has namespace {ns}, which is not "
+                        f"permitted by AppProject/{project}")
 
 
 def load_domains(root):
@@ -382,8 +427,13 @@ def check_namespaces(root, projects, error):
     if domains and not namespaces:
         error("clusters/*/dev/namespaces", "no Namespace manifests found; workload namespaces must be declared")
     domain_projects = set(domains.values())
+    seen = set()
     for path, doc in namespaces:
         ns = (doc.get("metadata") or {}).get("name", "")
+        if ns in seen:
+            error(path, f"duplicate Namespace/{ns}")
+            continue
+        seen.add(ns)
         app = namespace_app(ns)
         if app not in domains:
             error(path, f"Namespace/{ns} is not <app>-<env> of any workloads/<app> with a domain.json")
@@ -404,6 +454,37 @@ def check_namespaces(root, projects, error):
             elif project != domain and listed:
                 error(path, f"Namespace/{ns} (domain {domain!r}) must not be a destination of "
                             f"AppProject/{project}")
+
+    declared = {namespace_app((d.get("metadata") or {}).get("name", "")) for _, d in namespaces}
+    for app in sorted(domains):
+        if app not in declared:
+            error("clusters/*/dev/namespaces", f"workloads/{app} has a domain.json but no Namespace "
+                                               f"<{app}>-<env> manifest")
+
+    quotas = load_quotas(root)
+    for path, doc in namespaces:
+        ns = (doc.get("metadata") or {}).get("name", "")
+        if namespace_app(ns) in domains and ns not in quotas:
+            error(path, f"Namespace/{ns} has no ResourceQuota: add {ns}-quota.yaml with a ResourceQuota "
+                        "(metadata.namespace set) and list it in the directory's kustomization.yaml")
+
+
+def load_quotas(root):
+    """Namespaces that have a ResourceQuota in a file listed by the sibling kustomization.yaml."""
+    found = set()
+    for k in sorted(glob.glob(os.path.join(root, "clusters", "*", "dev", "namespaces", "kustomization.yaml"))):
+        d = os.path.dirname(k)
+        with open(k) as f:
+            resources = (yaml.safe_load(f) or {}).get("resources") or []
+        for r in resources:
+            p = os.path.join(d, str(r))
+            if not p.endswith(".yaml") or not os.path.isfile(p):
+                continue
+            with open(p) as f:
+                for doc in yaml.safe_load_all(f):
+                    if doc and doc.get("kind") == "ResourceQuota":
+                        found.add((doc.get("metadata") or {}).get("namespace"))
+    return found
 
 
 def check_domain_projects(projects, domains, error):
