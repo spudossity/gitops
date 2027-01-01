@@ -31,6 +31,10 @@ spec:
       namespace: temporal
     - server: https://kubernetes.default.svc
       namespace: renovate
+    - server: https://kubernetes.default.svc
+      namespace: envoy-gateway-system
+    - server: https://kubernetes.default.svc
+      namespace: gateway
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace
@@ -52,3 +56,9 @@ spec:
       kind: ClusterSecretStore
     - group: scheduling.k8s.io
       kind: PriorityClass
+    - group: gateway.networking.k8s.io
+      kind: GatewayClass
+    - group: admissionregistration.k8s.io
+      kind: ValidatingAdmissionPolicy
+    - group: admissionregistration.k8s.io
+      kind: ValidatingAdmissionPolicyBinding

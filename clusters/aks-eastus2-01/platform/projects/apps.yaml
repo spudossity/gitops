@@ -34,6 +34,10 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: '!renovate'
       server: https://kubernetes.default.svc
+    - namespace: '!envoy-gateway-system'
+      server: https://kubernetes.default.svc
+    - namespace: '!gateway'
+      server: https://kubernetes.default.svc
     - namespace: '*'
       server: https://kubernetes.default.svc
   clusterResourceWhitelist: []

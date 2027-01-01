@@ -35,3 +35,19 @@ spec:
       kind: ResourceQuota
     - group: ''
       kind: LimitRange
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+    - group: gateway.networking.k8s.io
+      kind: TLSRoute
+    - group: gateway.networking.k8s.io
+      kind: TCPRoute
+    - group: gateway.networking.k8s.io
+      kind: UDPRoute
+    - group: gateway.networking.k8s.io
+      kind: ReferenceGrant
+    - group: gateway.networking.k8s.io
+      kind: BackendTLSPolicy
+    - group: gateway.envoyproxy.io
+      kind: '*'
