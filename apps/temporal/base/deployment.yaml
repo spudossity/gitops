@@ -38,6 +38,8 @@ spec:
             - --search-attribute=SessionId=Keyword
             - --search-attribute=ParentTaskId=Keyword
             - --search-attribute=SkillId=Keyword
+            - --dynamic-config-value
+            - frontend.keepAliveMaxConnectionAge="1h"
           ports:
             - name: grpc
               containerPort: 7233
