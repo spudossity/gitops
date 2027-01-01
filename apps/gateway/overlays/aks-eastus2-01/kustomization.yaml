@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - ../../base
   - gateway.yaml
+  - prune-stale-proxy-job.yaml
 replacements:
   - source:
       kind: ConfigMap

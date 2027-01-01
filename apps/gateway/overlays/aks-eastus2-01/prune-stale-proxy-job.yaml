@@ -1,0 +1,124 @@
+# Declarative, idempotent PostSync cleanup of the orphaned ControllerNamespace-mode
+# proxy resources in envoy-gateway-system created before the switch to GatewayNamespace
+# mode (#260). Envoy Gateway does not garbage-collect controller-namespace proxy objects
+# after switching to GatewayNamespace mode because they are owned by GatewayClass/eg.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prune-stale-controller-ns-proxy
+  namespace: envoy-gateway-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prune-stale-controller-ns-proxy
+  namespace: envoy-gateway-system
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    resourceNames:
+      - envoy-gateway-public-1e7f3513
+    verbs:
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    resourceNames:
+      - public-gateway
+    verbs:
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+      - configmaps
+    resourceNames:
+      - envoy-gateway-public-1e7f3513
+    verbs:
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prune-stale-controller-ns-proxy
+  namespace: envoy-gateway-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prune-stale-controller-ns-proxy
+subjects:
+  - kind: ServiceAccount
+    name: prune-stale-controller-ns-proxy
+    namespace: envoy-gateway-system
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prune-stale-controller-ns-proxy
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 120
+  template:
+    spec:
+      serviceAccountName: prune-stale-controller-ns-proxy
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 12021
+        runAsGroup: 12021
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prune
+          image: crspudossity.azurecr.io/mirror/ghcr.io/renovatebot/renovate:45.48.4
+          env:
+            - name: NODE_EXTRA_CA_CERTS
+              value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          command:
+            - /usr/local/sbin/renovate-entrypoint.sh
+            - node
+            - -e
+            - |
+              const fs = require("fs");
+              const token = fs.readFileSync("/var/run/secrets/kubernetes.io/serviceaccount/token", "utf8").trim();
+              const base = "https://kubernetes.default.svc";
+              const targets = [
+                "/apis/apps/v1/namespaces/envoy-gateway-system/deployments/envoy-gateway-public-1e7f3513?propagationPolicy=Background",
+                "/api/v1/namespaces/envoy-gateway-system/services/public-gateway?propagationPolicy=Background",
+                "/api/v1/namespaces/envoy-gateway-system/serviceaccounts/envoy-gateway-public-1e7f3513?propagationPolicy=Background",
+                "/api/v1/namespaces/envoy-gateway-system/configmaps/envoy-gateway-public-1e7f3513?propagationPolicy=Background",
+              ];
+              (async () => {
+                for (const path of targets) {
+                  const res = await fetch(base + path, {
+                    method: "DELETE",
+                    headers: { Authorization: "Bearer " + token },
+                  });
+                  if (![200, 202, 404].includes(res.status)) {
+                    const body = await res.text();
+                    console.error("DELETE", path, "failed:", res.status, body);
+                    process.exit(1);
+                  }
+                  console.log("DELETE", path, "->", res.status);
+                }
+              })().catch((err) => { console.error(err); process.exit(1); });
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL

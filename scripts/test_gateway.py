@@ -79,7 +79,7 @@ class GatewayTest(unittest.TestCase):
         gateways = [d for d in gateway if d["kind"] == "Gateway"]
         self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in gateways], [("gateway", "public")])
         listeners = {l["name"]: l for l in gateways[0]["spec"]["listeners"]}
-        self.assertEqual(sorted(listeners), ["http", "https"])
+        self.assertEqual(sorted(listeners), ["http"])
         for listener in listeners.values():
             self.assertEqual(listener.get("hostname"), hostname)
 
@@ -103,11 +103,6 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(service.get("annotations", {}).get("service.beta.kubernetes.io/azure-load-balancer-resource-group"), "rg-infra-dev")
         self.assertNotIn("loadBalancerIP", service)
 
-        policies = [d for d in gateway if d["kind"] == "ClientTrafficPolicy" and d["metadata"]["name"] == "public-headers"]
-        self.assertEqual(len(policies), 1)
-        headers = policies[0]["spec"]["headers"]["lateResponseHeaders"]["set"]
-        self.assertIn({"name": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains"}, headers)
-
         for docs in (gateway, cert_manager):
             for d in docs:
                 if d["kind"] == "Service":
@@ -115,6 +110,51 @@ class GatewayTest(unittest.TestCase):
                     self.assertNotEqual(spec.get("type", "ClusterIP"), "LoadBalancer", d["metadata"]["name"])
                     self.assertNotEqual(spec.get("type", "ClusterIP"), "NodePort", d["metadata"]["name"])
                     self.assertFalse(spec.get("externalIPs"), d["metadata"]["name"])
+
+    def test_pre_exposure_gateway_has_no_unresolved_tls_listener(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        if proxy["spec"]["provider"]["kubernetes"]["envoyService"].get("type", "LoadBalancer") != "ClusterIP":
+            return
+
+        rendered_secrets = {
+            (d["metadata"].get("namespace"), d["metadata"]["name"])
+            for d in docs if d["kind"] == "Secret"
+        }
+        for gw in (d for d in docs if d["kind"] == "Gateway"):
+            gw_ns = gw["metadata"].get("namespace")
+            for listener in gw["spec"].get("listeners", []):
+                with self.subTest(gateway=gw["metadata"]["name"], listener=listener["name"]):
+                    self.assertNotEqual(listener.get("protocol"), "HTTPS")
+                    tls = listener.get("tls") or {}
+                    for ref in tls.get("certificateRefs") or []:
+                        ref_ns = ref.get("namespace", gw_ns)
+                        self.assertIn((ref_ns, ref["name"]), rendered_secrets)
+        self.assertEqual([d for d in docs if d["kind"] == "ClientTrafficPolicy"], [])
+
+    def test_gateway_resources_sync_after_controller_deployment(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+
+        def wave(doc):
+            raw = (doc["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave")
+            return 0 if raw is None else int(raw)
+
+        controller = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "envoy-gateway")
+        controller_wave = wave(controller)
+        self.assertEqual(controller_wave, 1)
+
+        gateway_ns = next(d for d in docs if d["kind"] == "Namespace" and d["metadata"]["name"] == "gateway")
+        self.assertLessEqual(wave(gateway_ns), 0)
+
+        for kind, name in (
+            ("GatewayClass", "eg"),
+            ("EnvoyProxy", "gateway"),
+            ("Gateway", "public"),
+            ("HTTPRoute", "https-redirect"),
+        ):
+            with self.subTest(kind=kind, name=name):
+                obj = next(d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name)
+                self.assertGreater(wave(obj), controller_wave, f"{kind}/{name} must sync after controller Deployment")
 
     def test_gateway_render_fails_without_hostname_file(self):
         for overlay in ("apps/gateway/overlays/aks-eastus2-01", "apps/cert-manager/overlays/aks-eastus2-01"):
@@ -146,7 +186,7 @@ class GatewayTest(unittest.TestCase):
                 [],
             )
         listeners = next(d for d in gateway if d["kind"] == "Gateway")["spec"]["listeners"]
-        self.assertEqual([l.get("hostname") for l in listeners], [hostname, hostname])
+        self.assertEqual([l.get("hostname") for l in listeners], [hostname])
         cert = next(d for d in cert_manager if d["kind"] == "Certificate" and d["metadata"]["name"] == "public-tls")
         self.assertEqual(cert["spec"]["dnsNames"], [hostname])
 
@@ -204,16 +244,9 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual([p.get("sectionName") for p in redirect["spec"]["parentRefs"]], ["http"])
 
         self.assertTrue(self.admits(listeners["http"], gateway_namespace, gateway_namespace, namespace_labels))
-        for ns in agents:
-            with self.subTest(listener="https", namespace=ns):
-                self.assertTrue(self.admits(listeners["https"], gateway_namespace, ns, namespace_labels))
-
         for ns in sorted(set(namespace_labels) - {gateway_namespace}):
             with self.subTest(listener="http", namespace=ns):
                 self.assertFalse(self.admits(listeners["http"], gateway_namespace, ns, namespace_labels))
-        for ns in sorted(set(namespace_labels) - set(agents)):
-            with self.subTest(listener="https", namespace=ns):
-                self.assertFalse(self.admits(listeners["https"], gateway_namespace, ns, namespace_labels))
 
     def test_https_redirect_route_redirects_http_listener_to_https(self):
         gateway = self.render("apps/gateway/overlays/aks-eastus2-01")
@@ -235,6 +268,10 @@ class GatewayTest(unittest.TestCase):
         config = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
         eg = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
         self.assertEqual(eg["provider"]["kubernetes"].get("deploy"), {"type": "GatewayNamespace"})
+        self.assertEqual(
+            eg["envoyProxy"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"],
+            "crspudossity.azurecr.io/mirror/docker.io/envoyproxy/envoy:distroless-v1.40.2",
+        )
 
         gateway = next(d for d in docs if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")
         self.assertEqual(gateway["metadata"].get("namespace"), "gateway")
@@ -276,6 +313,19 @@ class GatewayTest(unittest.TestCase):
         })
         self.assertEqual(cluster_binding["subjects"], subject)
 
+        read_only = ["get", "list", "watch"]
+        reader_role = one("ClusterRole", "envoy-gateway-gateway-namespace-infra-reader")
+        self.assertEqual(reader_role["rules"], [
+            {"apiGroups": [""], "resources": ["serviceaccounts"], "verbs": read_only},
+            {"apiGroups": ["autoscaling"], "resources": ["horizontalpodautoscalers"], "verbs": read_only},
+            {"apiGroups": ["policy"], "resources": ["poddisruptionbudgets"], "verbs": read_only},
+        ])
+        reader_binding = one("ClusterRoleBinding", "envoy-gateway-gateway-namespace-infra-reader")
+        self.assertEqual(reader_binding["roleRef"], {
+            "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "envoy-gateway-gateway-namespace-infra-reader",
+        })
+        self.assertEqual(reader_binding["subjects"], subject)
+
         project = yaml.safe_load((ROOT / "clusters/aks-eastus2-01/platform/projects/platform.yaml").read_text())["spec"]
         self.assertIn({"server": "https://kubernetes.default.svc", "namespace": "gateway"}, project["destinations"])
         for kind in ("ClusterRole", "ClusterRoleBinding"):
@@ -284,6 +334,25 @@ class GatewayTest(unittest.TestCase):
             "Role",
             [e.get("kind") for e in project.get("namespaceResourceBlacklist") or [] if e.get("group") == "rbac.authorization.k8s.io"],
         )
+
+    def test_stale_controller_namespace_proxy_cleanup_hook(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        jobs = [d for d in docs if d["kind"] == "Job" and d["metadata"]["name"] == "prune-stale-controller-ns-proxy"]
+        self.assertEqual(len(jobs), 1)
+        job = jobs[0]
+        self.assertEqual(job["metadata"].get("namespace"), "envoy-gateway-system")
+        ann = job["metadata"].get("annotations") or {}
+        self.assertEqual(ann.get("argocd.argoproj.io/hook"), "PostSync")
+        self.assertEqual(ann.get("argocd.argoproj.io/hook-delete-policy"), "BeforeHookCreation,HookSucceeded")
+
+        role = next(
+            d for d in docs
+            if d["kind"] == "Role" and d["metadata"]["name"] == "prune-stale-controller-ns-proxy"
+            and d["metadata"].get("namespace") == "envoy-gateway-system"
+        )
+        for rule in role["rules"]:
+            self.assertEqual(rule["verbs"], ["delete"])
+            self.assertTrue(rule.get("resourceNames"), rule)
 
 
 if __name__ == "__main__":

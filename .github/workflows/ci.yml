@@ -184,6 +184,7 @@ jobs:
 
           with open("mirror/images.yaml") as f:
               cfg = yaml.safe_load(f)
+          all_mirrored = {cfg["registry"] + "/" + e["target"] for e in cfg["images"]}
           expected = set()
           for e in cfg["images"]:
               if e["source"].startswith("docker.io/envoyproxy/") and "@sha256:" in e["source"]:
@@ -211,17 +212,18 @@ jobs:
               assert len(envoy_crds) == 8, f"{path}: expected 8 Envoy Gateway CRDs"
 
               images = set()
+              hook_images = set()
 
-              def walk(node):
+              def walk(node, target=images):
                   if isinstance(node, dict):
                       assert "persistentVolumeClaim" not in node, f"{path}: persistentVolumeClaim found"
                       for key, value in node.items():
                           if key == "image" and isinstance(value, str):
-                              images.add(value)
-                          walk(value)
+                              target.add(value)
+                          walk(value, target)
                   elif isinstance(node, list):
                       for item in node:
-                          walk(item)
+                          walk(item, target)
 
               for d in docs:
                   assert d["kind"] not in ("PersistentVolumeClaim", "PersistentVolume"), (path, d["kind"])
@@ -230,7 +232,10 @@ jobs:
                   if d["kind"] == "Service":
                       spec = d.get("spec") or {}
                       assert spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs"), (path, d["metadata"]["name"])
-                  if d["kind"] in ("Deployment", "Job"):
+                  if d["kind"] == "Job" and d["metadata"]["name"] == "prune-stale-controller-ns-proxy" and not path.endswith("gateway-base.yaml"):
+                      walk(d["spec"], hook_images)
+                      assert hook_images and hook_images <= all_mirrored, (path, hook_images)
+                  elif d["kind"] in ("Deployment", "Job"):
                       assert d["metadata"]["labels"]["app.kubernetes.io/version"] == "v1.10.1"
                       walk(d["spec"])
                   if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config":
