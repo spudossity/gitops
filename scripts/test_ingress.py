@@ -240,6 +240,17 @@ class GatewayBaselineTests(unittest.TestCase):
         docs = [d for d in docs if not (d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "allow-solver-from-envoy")]
         self.assertTrue(any("8089" in e for e in cg.check_gateway_network_baseline(docs, "apps/gateway/overlays/aks-eastus2-01")))
 
+    def test_envoy_ingress_from_cert_manager_10080(self):
+        rel = "apps/gateway/overlays/aks-eastus2-01"
+        docs = self.rendered()
+        self.assertEqual(cg.check_gateway_network_baseline(docs, rel), [])
+        missing = [d for d in docs if not (d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "allow-envoy-from-cert-manager")]
+        self.assertTrue(any("cert-manager on TCP 10080" in e for e in cg.check_gateway_network_baseline(missing, rel)))
+        mutated = copy.deepcopy(docs)
+        policy = next(d for d in mutated if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "allow-envoy-from-cert-manager")
+        policy["spec"]["ingress"][0]["ports"] = [{"protocol": "TCP", "port": 10443}]
+        self.assertTrue(any("cert-manager on TCP 10080" in e for e in cg.check_gateway_network_baseline(mutated, rel)))
+
     def test_xds_egress_18000(self):
         docs = self.rendered()
         docs = [d for d in docs if not (d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "envoy-egress")]
