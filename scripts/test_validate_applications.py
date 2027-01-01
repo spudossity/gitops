@@ -3,6 +3,8 @@ import copy
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -151,7 +153,7 @@ class NamespaceChecks(unittest.TestCase):
         with open(os.path.join(self.root, "workloads", app, "domain.json"), "w") as f:
             json.dump({"domain": domain}, f)
 
-    def write_ns(self, name, domain=None, fname=None):
+    def write_ns(self, name, domain=None, fname=None, quota=True):
         d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
         os.makedirs(d, exist_ok=True)
         meta = {"name": name}
@@ -159,6 +161,43 @@ class NamespaceChecks(unittest.TestCase):
             meta["labels"] = {"spudossity.io/domain": domain}
         with open(os.path.join(d, (fname or name) + ".yaml"), "w") as f:
             yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": meta}, f)
+        if quota:
+            with open(os.path.join(d, name + "-quota.yaml"), "w") as f:
+                yaml.safe_dump({"apiVersion": "v1", "kind": "ResourceQuota",
+                                "metadata": {"name": "compute", "namespace": name}}, f)
+        self.write_kustomization()
+
+    def write_kustomization(self, exclude=()):
+        d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
+        files = sorted(f for f in os.listdir(d) if f != "kustomization.yaml" and f not in exclude)
+        with open(os.path.join(d, "kustomization.yaml"), "w") as f:
+            yaml.safe_dump({"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization",
+                            "resources": files}, f)
+
+    def test_workload_namespace_without_quota_fails(self):
+        self.write_ns("specialist-dev", "agents", quota=False)
+        os.remove(os.path.join(self.root, "clusters/c1/dev/namespaces/specialist-dev-quota.yaml"))
+        self.write_kustomization()
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
+
+    def test_quota_not_listed_in_kustomization_fails(self):
+        self.write_kustomization(exclude=("specialist-dev-quota.yaml",))
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev has no ResourceQuota" in e for e in errors), errors)
+
+    def test_repo_every_workload_namespace_has_quota(self):
+        self.assertEqual(va.load_quotas(ROOT), {f"{a}-dev" for a in va.load_domains(ROOT)[0]})
+
+    def test_workload_without_namespace_file_fails(self):
+        self.write_domain("billing", "agents")
+        errors = self.run_checks()
+        self.assertTrue(any("workloads/billing has a domain.json but no Namespace" in e for e in errors), errors)
+
+    def test_duplicate_namespace_name_fails(self):
+        self.write_ns("specialist-dev", "agents", fname="specialist-dev-copy")
+        errors = self.run_checks()
+        self.assertTrue(any("duplicate Namespace/specialist-dev" in e for e in errors), errors)
 
     def run_checks(self, projects=None, root=None):
         errors = []
@@ -251,6 +290,87 @@ class NamespaceChecks(unittest.TestCase):
             load_json(os.path.join(ROOT, "workloads/_template/domain.json"))
             gc.collect()
         self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
+
+
+class OmittedDestinationNamespace(unittest.TestCase):
+    """Application/dev-namespaces omits destination.namespace; rendered resources must stay in permitted namespaces."""
+
+    def setUp(self):
+        self.app = load(os.path.join(ROOT, "clusters/aks-eastus2-01/dev/apps/namespaces.yaml"))
+        self.project = load(os.path.join(PROJECTS, "domain-namespaces.yaml"))
+
+    @staticmethod
+    def resource(kind, namespace=None, name="x"):
+        meta = {"name": name}
+        if namespace:
+            meta["namespace"] = namespace
+        return {"apiVersion": "v1", "kind": kind, "metadata": meta}
+
+    def check(self, docs):
+        errors = []
+        dest = self.app["spec"]["destination"]
+        va.check_rendered_namespaces(
+            "namespaces.yaml", "dev-namespaces", "domain-namespaces", self.project["spec"], dest,
+            "clusters/aks-eastus2-01/dev/namespaces", lambda p, m: errors.append(m), render=lambda _: docs,
+        )
+        return errors
+
+    def test_omitted_destination_namespace_permitted_resources_pass(self):
+        self.assertNotIn("namespace", self.app["spec"]["destination"])
+        self.assertTrue(va.destination_permitted(
+            self.project["spec"]["destinations"], va.IN_CLUSTER, "", ""))
+        docs = [self.resource("Namespace", name="specialist-dev"),
+                self.resource("ResourceQuota", "specialist-dev"),
+                self.resource("LimitRange", "orchestrator-dev")]
+        self.assertEqual(self.check(docs), [])
+
+    def test_omitted_destination_namespace_nonpermitted_resource_fails(self):
+        docs = [self.resource("ResourceQuota", "specialist-dev"),
+                self.resource("ResourceQuota", "kube-system")]
+        errors = self.check(docs)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("kube-system", errors[0])
+
+    def test_omitted_namespace_resource_without_metadata_namespace_fails(self):
+        errors = self.check([self.resource("LimitRange")])
+        self.assertTrue(any("must set metadata.namespace" in e for e in errors), errors)
+
+    def test_omitted_namespace_other_kind_fails(self):
+        errors = self.check([self.resource("ConfigMap", "specialist-dev")])
+        self.assertTrue(any("ConfigMap" in e and "not allowed" in e for e in errors), errors)
+
+    def test_render_error_fails(self):
+        def boom(_):
+            raise subprocess.CalledProcessError(1, "kubectl", stderr="bad kustomization")
+        errors = []
+        va.check_rendered_namespaces("n.yaml", "a", "p", self.project["spec"], {"server": va.IN_CLUSTER},
+                                     "x", lambda p, m: errors.append(m), render=boom)
+        self.assertTrue(any("bad kustomization" in e for e in errors), errors)
+
+    def test_omitted_namespace_rejected_with_wildcard_destination(self):
+        dests = [{"server": va.IN_CLUSTER, "namespace": "a-dev"}, {"server": va.IN_CLUSTER, "namespace": "*"}]
+        self.assertFalse(va.destination_permitted(dests, va.IN_CLUSTER, "", ""))
+
+    def test_omitted_namespace_rejected_with_negation_and_no_destinations(self):
+        self.assertFalse(va.destination_permitted([{"server": va.IN_CLUSTER, "namespace": "!a-dev"}],
+                                                  va.IN_CLUSTER, "", ""))
+        self.assertFalse(va.destination_permitted([], va.IN_CLUSTER, "", ""))
+
+    def test_omitted_namespace_rejected_for_other_cluster(self):
+        self.assertFalse(va.destination_permitted(
+            self.project["spec"]["destinations"], "https://other-cluster.example.com", "", ""))
+
+    @unittest.skipUnless(shutil.which("kubectl"), "kubectl not installed")
+    def test_repo_namespaces_dir_renders_and_passes(self):
+        errors = []
+        va.check_rendered_namespaces(
+            "namespaces.yaml", "dev-namespaces", "domain-namespaces", self.project["spec"],
+            self.app["spec"]["destination"], self.app["spec"]["source"]["path"], lambda p, m: errors.append(m))
+        self.assertEqual(errors, [])
+
+    def test_repo_dev_namespaces_app_uses_domain_namespaces_project(self):
+        self.assertEqual(self.app["spec"]["project"], "domain-namespaces")
+        self.assertNotIn("directory", self.app["spec"]["source"])
 
 
 if __name__ == "__main__":
