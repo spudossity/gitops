@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/spudossity/gitops/compare/v0.7.2...v0.8.0) (2027-01-01)
+
+
+### Features
+
+* **cert-manager:** Let's Encrypt production issuer for public-tls ([#279](https://github.com/spudossity/gitops/issues/279)) ([1f1ec15](https://github.com/spudossity/gitops/commit/1f1ec1514320cce734296c275161d1826ccd6b68))
+* **games:** add games domain project and admission checks ([#280](https://github.com/spudossity/gitops/issues/280)) ([ea7bffc](https://github.com/spudossity/gitops/commit/ea7bffc28209d898452961fcc34400a3d03b10a5))
+* **games:** add games-dev namespace and private workload ([#281](https://github.com/spudossity/gitops/issues/281)) ([4d7e3da](https://github.com/spudossity/gitops/commit/4d7e3da77a6c03b81fe53d41e970beb89aec9783))
+* **games:** expose games HTTPRoute at /games/ ([#285](https://github.com/spudossity/gitops/issues/285)) ([ea7c67f](https://github.com/spudossity/gitops/commit/ea7c67f59321154c159025bec9fa7329cbba6617))
+* **gateway:** add gateway NetworkPolicy, LoadBalancer pin, and NodePort denial ([#245](https://github.com/spudossity/gitops/issues/245)) ([#274](https://github.com/spudossity/gitops/issues/274)) ([63d788f](https://github.com/spudossity/gitops/commit/63d788f4ac7a88ed8ff74e2fc61c525e532286f2))
+* **gateway:** expose Envoy Service as LoadBalancer on the static IP ([#246](https://github.com/spudossity/gitops/issues/246)) ([#277](https://github.com/spudossity/gitops/issues/277)) ([d65c176](https://github.com/spudossity/gitops/commit/d65c1766c1b8633a72231410c0af7ab37def98bc))
+
+
+### Bug Fixes
+
+* **gateway:** allow cert-manager HTTP-01 self-check to reach Envoy ([#282](https://github.com/spudossity/gitops/issues/282)) ([3068803](https://github.com/spudossity/gitops/commit/3068803710731eafd44a1f88170a99717ffa8aeb)), refs [#278](https://github.com/spudossity/gitops/issues/278) [#246](https://github.com/spudossity/gitops/issues/246)
+
 ## [0.7.2](https://github.com/spudossity/gitops/compare/v0.7.1...v0.7.2) (2027-01-01)
 
 
