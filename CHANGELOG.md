@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/spudossity/gitops/compare/v0.5.0...v0.6.0) (2027-01-01)
+
+
+### Features
+
+* move dev-namespaces to domain-namespaces and add per-namespace quotas ([#240](https://github.com/spudossity/gitops/issues/240)) ([0876be1](https://github.com/spudossity/gitops/commit/0876be1790ac9ee6b404eec068d3a6ca4c95bf40))
+* retire apps project and workloads label value ([#250](https://github.com/spudossity/gitops/issues/250)) ([50e3b0a](https://github.com/spudossity/gitops/commit/50e3b0a827cdd82b4b9065ebff9dcc4025055c11))
+* template default-deny NetworkPolicy and check-gator guard ([#241](https://github.com/spudossity/gitops/issues/241)) ([76dc9ff](https://github.com/spudossity/gitops/commit/76dc9ffffeac4c0975fcdb943559904997866bc2))
+
 ## [0.5.0](https://github.com/spudossity/gitops/compare/v0.4.0...v0.5.0) (2027-01-01)
 
 
