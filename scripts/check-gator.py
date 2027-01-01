@@ -559,6 +559,7 @@ def check_cluster(gator, root, cluster):
 
     objects = []
     checked = []
+    custom_failed = 0
     exposed_prefixes = []
     for overlay in overlays:
         rel = os.path.relpath(overlay, root)
@@ -577,7 +578,7 @@ def check_cluster(gator, root, cluster):
         if np_errors:
             for e in np_errors:
                 fail(e)
-            return 1
+            custom_failed = 1
         pods = sum(1 for d in docs if d.get("kind") == "Pod")
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
@@ -605,7 +606,7 @@ def check_cluster(gator, root, cluster):
         if addon_errors:
             for e in addon_errors:
                 fail(e)
-            return 1
+            custom_failed = 1
         pods = sum(1 for d in docs if d.get("kind") == "Pod")
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
@@ -620,7 +621,7 @@ def check_cluster(gator, root, cluster):
     if overlap_errors:
         for e in overlap_errors:
             fail(e)
-        return 1
+        custom_failed = 1
 
     with tempfile.TemporaryDirectory() as tmp:
         policy_file = os.path.join(tmp, "policies.yaml")
@@ -670,7 +671,7 @@ def check_cluster(gator, root, cluster):
         f"ok gator {cluster}: {len(templates)} ConstraintTemplates, {len(constraints)} Constraints, "
         f"workloads {checked}, add-ons {addon_checked}, {warned} warn/dryrun violation(s)"
     )
-    return 0
+    return custom_failed
 
 
 def check_suites(gator, root, clusters):
