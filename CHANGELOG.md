@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/spudossity/gitops/compare/v0.7.0...v0.7.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **gateway:** unblock pre-exposure sync deadlock (wave order, RBAC, HTTP-only, stale proxy prune) ([#263](https://github.com/spudossity/gitops/issues/263)) ([cefa48f](https://github.com/spudossity/gitops/commit/cefa48fc4bd5a4f195b372fc38880e79612e5939))
+
 ## [0.7.0](https://github.com/spudossity/gitops/compare/v0.6.0...v0.7.0) (2027-01-01)
 
 
