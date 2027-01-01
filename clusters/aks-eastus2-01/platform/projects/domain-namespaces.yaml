@@ -1,0 +1,34 @@
+# Admin project owning Namespace, ResourceQuota and LimitRange for all workload namespaces.
+# namespaceResourceWhitelist means it cannot deploy workloads, Services, Secrets or NetworkPolicies.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: domain-namespaces
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Namespaces, quotas and limit ranges for workload namespaces.
+  sourceRepos:
+    - https://github.com/spudossity/gitops.git
+  destinations:
+    - namespace: agent-registry-dev
+      server: https://kubernetes.default.svc
+    - namespace: cluster-meta-dev
+      server: https://kubernetes.default.svc
+    - namespace: dependency-steward-dev
+      server: https://kubernetes.default.svc
+    - namespace: mcp-gateway-dev
+      server: https://kubernetes.default.svc
+    - namespace: orchestrator-dev
+      server: https://kubernetes.default.svc
+    - namespace: specialist-dev
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: ''
+      kind: ResourceQuota
+    - group: ''
+      kind: LimitRange
