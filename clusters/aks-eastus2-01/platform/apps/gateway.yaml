@@ -34,3 +34,4 @@ spec:
       name: envoy-gateway-topology-injector.envoy-gateway-system
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
+        - '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")'

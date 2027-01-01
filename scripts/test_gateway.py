@@ -46,6 +46,22 @@ class GatewayTest(unittest.TestCase):
                 self.assertEqual(len(deployments), 1)
                 self.assertEqual(deployments[0]["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave"), "1")
 
+    def test_topology_injector_ignores_ca_bundle_and_aks_namespace_selectors(self):
+        app = yaml.safe_load((ROOT / "clusters/aks-eastus2-01/platform/apps/gateway.yaml").read_text())
+        entries = [
+            e for e in app["spec"].get("ignoreDifferences", [])
+            if e.get("group") == "admissionregistration.k8s.io"
+            and e.get("kind") == "MutatingWebhookConfiguration"
+            and e.get("name") == "envoy-gateway-topology-injector.envoy-gateway-system"
+        ]
+        self.assertEqual(len(entries), 1)
+        expressions = entries[0].get("jqPathExpressions", [])
+        self.assertIn(".webhooks[]?.clientConfig.caBundle", expressions)
+        self.assertIn(
+            '.webhooks[]?.namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")',
+            expressions,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
