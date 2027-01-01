@@ -5,6 +5,8 @@ metadata:
   namespace: gateway
   labels:
     spudossity.io/ingress-entrypoint: "true"
+  annotations:
+    service.beta.kubernetes.io/azure-pip-name: pip-aks-infra-dev-ingress
 spec:
   type: LoadBalancer
   ports:

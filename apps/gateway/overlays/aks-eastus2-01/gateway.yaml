@@ -26,8 +26,15 @@ spec:
       envoyDeployment:
         container:
           image: crspudossity.azurecr.io/mirror/docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
       envoyService:
-        type: ClusterIP
+        type: LoadBalancer
         name: public-gateway
         labels:
           spudossity.io/ingress-entrypoint: "true"
@@ -36,9 +43,6 @@ spec:
           service.beta.kubernetes.io/azure-pip-name: pip-aks-infra-dev-ingress
           service.beta.kubernetes.io/azure-load-balancer-resource-group: rg-infra-dev
 ---
-# Pre-exposure Gateway: HTTP-only until #246 exposes the Service as LoadBalancer
-# and lets cert-manager issue Secret gateway/public-tls. The https listener,
-# public-tls certificateRef, and HSTS ClientTrafficPolicy move to #246.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -61,6 +65,22 @@ spec:
       allowedRoutes:
         namespaces:
           from: Same
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: placeholder
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: public-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: spudossity.io/domain
+                operator: In
+                values: [agents]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -83,3 +103,21 @@ spec:
           requestRedirect:
             scheme: https
             statusCode: 301
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: public-headers
+  namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: public
+  headers:
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains

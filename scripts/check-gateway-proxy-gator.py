@@ -40,16 +40,23 @@ def main():
         policy_file.write_text(yaml.safe_dump_all(policies))
         for name, image, eg in results:
             shutdown = eg["provider"]["kubernetes"]["shutdownManager"]["image"]
+            kube = (((next(d for d in docs if d.get("kind") == "EnvoyProxy" and d["metadata"]["name"] == "gateway").get("spec") or {}).get("provider") or {}).get("kubernetes") or {})
+            envoy_resources = ((kube.get("envoyDeployment") or {}).get("container") or {}).get("resources")
+            envoy = {"name": "envoy", "image": image}
+            if envoy_resources:
+                envoy["resources"] = envoy_resources
+            # Envoy Gateway v1.10.1 hardcodes shutdown-manager resources to
+            # requests 10m/32Mi and no limits. EnvoyProxy cannot override them.
+            shutdown_container = {
+                "name": "shutdown-manager",
+                "image": shutdown,
+                "resources": {"requests": {"cpu": "10m", "memory": "32Mi"}},
+            }
             pod = {
                 "apiVersion": "v1",
                 "kind": "Pod",
                 "metadata": {"name": name, "namespace": "gateway"},
-                "spec": {
-                    "containers": [
-                        {"name": "envoy", "image": image},
-                        {"name": "shutdown-manager", "image": shutdown},
-                    ]
-                },
+                "spec": {"containers": [envoy, shutdown_container]},
             }
             object_file = Path(tmp) / "pod.yaml"
             object_file.write_text(yaml.safe_dump(pod))

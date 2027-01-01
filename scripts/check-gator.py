@@ -442,9 +442,9 @@ def check_hsts(docs, rel):
         and _meta(d).get("name") == "public-headers"
         and _meta(d).get("namespace") == "gateway"
     ]
-    # The HSTS ClientTrafficPolicy is added by #246. If it is not rendered yet,
-    # do not fail the pre-exposure tree. If it is rendered, it must set HSTS.
     errors = []
+    if rel.startswith("apps/gateway/") and not policies:
+        errors.append(f"{rel}: ClientTrafficPolicy/public-headers is missing")
     for policy in policies:
         headers = (((policy.get("spec") or {}).get("headers") or {}).get("lateResponseHeaders") or {})
         values = {}
@@ -507,7 +507,15 @@ def check_services(docs, rel):
                 errors.append(f"{rel}: Service {ns}/{name} sets externalIPs")
             if spec.get("type") == "LoadBalancer":
                 labels = meta.get("labels") or {}
-                if not (ns == "gateway" and name == "public-gateway" and labels.get("spudossity.io/ingress-entrypoint") == "true"):
+                annotations = meta.get("annotations") or {}
+                pinned = (
+                    ns == "gateway"
+                    and name == "public-gateway"
+                    and labels.get("spudossity.io/ingress-entrypoint") == "true"
+                    and annotations.get("service.beta.kubernetes.io/azure-pip-name") == "pip-aks-infra-dev-ingress"
+                    and spec.get("loadBalancerIP") in (None, "172.206.33.34")
+                )
+                if not pinned:
                     errors.append(f"{rel}: LoadBalancer Service {ns}/{name} is not the pinned gateway/public-gateway")
         if d.get("kind") == "EnvoyProxy":
             svc = ((((d.get("spec") or {}).get("provider") or {}).get("kubernetes") or {}).get("envoyService") or {})
@@ -515,6 +523,10 @@ def check_services(docs, rel):
                 errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} envoyService.name must be public-gateway")
             if (svc.get("labels") or {}).get("spudossity.io/ingress-entrypoint") != "true":
                 errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} missing label spudossity.io/ingress-entrypoint")
+            if (svc.get("annotations") or {}).get("service.beta.kubernetes.io/azure-pip-name") != "pip-aks-infra-dev-ingress":
+                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} missing annotation service.beta.kubernetes.io/azure-pip-name=pip-aks-infra-dev-ingress")
+            if svc.get("loadBalancerIP") not in (None, "172.206.33.34"):
+                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} loadBalancerIP must be 172.206.33.34 when set")
     return errors
 
 

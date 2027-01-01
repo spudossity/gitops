@@ -81,7 +81,7 @@ class GatewayTest(unittest.TestCase):
         gateways = [d for d in gateway if d["kind"] == "Gateway"]
         self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in gateways], [("gateway", "public")])
         listeners = {l["name"]: l for l in gateways[0]["spec"]["listeners"]}
-        self.assertEqual(sorted(listeners), ["http"])
+        self.assertEqual(sorted(listeners), ["http", "https"])
         for listener in listeners.values():
             self.assertEqual(listener.get("hostname"), hostname)
 
@@ -98,7 +98,7 @@ class GatewayTest(unittest.TestCase):
         proxies = [d for d in gateway if d["kind"] == "EnvoyProxy"]
         self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in proxies], [("gateway", "gateway")])
         service = proxies[0]["spec"]["provider"]["kubernetes"]["envoyService"]
-        self.assertEqual(service.get("type"), "ClusterIP")
+        self.assertEqual(service.get("type"), "LoadBalancer")
         self.assertEqual(service.get("name"), "public-gateway")
         self.assertEqual(service.get("labels", {}).get("spudossity.io/ingress-entrypoint"), "true")
         self.assertEqual(service.get("annotations", {}).get("service.beta.kubernetes.io/azure-pip-name"), "pip-aks-infra-dev-ingress")
@@ -188,7 +188,7 @@ class GatewayTest(unittest.TestCase):
                 [],
             )
         listeners = next(d for d in gateway if d["kind"] == "Gateway")["spec"]["listeners"]
-        self.assertEqual([l.get("hostname") for l in listeners], [hostname])
+        self.assertEqual([l.get("hostname") for l in listeners], [hostname, hostname])
         cert = next(d for d in cert_manager if d["kind"] == "Certificate" and d["metadata"]["name"] == "public-tls")
         self.assertEqual(cert["spec"]["dnsNames"], [hostname])
 
@@ -575,7 +575,7 @@ class GatewayTest(unittest.TestCase):
         gateway = next(d for d in docs if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")
         proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
         service = proxy["spec"]["provider"]["kubernetes"]["envoyService"]
-        self.assertEqual(service["type"], "ClusterIP")
+        self.assertEqual(service["type"], "LoadBalancer")
         self.assertEqual(service["name"], "public-gateway")
         self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-pip-name"], "pip-aks-infra-dev-ingress")
         self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-load-balancer-resource-group"], "rg-infra-dev")
@@ -619,3 +619,37 @@ class GatewayTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_gateway_loadbalancer_uses_static_ingress_ip(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        service = proxy["spec"]["provider"]["kubernetes"]["envoyService"]
+        self.assertEqual(service["type"], "LoadBalancer")
+        self.assertEqual(service["name"], "public-gateway")
+        self.assertEqual(service["labels"]["spudossity.io/ingress-entrypoint"], "true")
+        self.assertEqual(service["externalTrafficPolicy"], "Local")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-pip-name"], "pip-aks-infra-dev-ingress")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-load-balancer-resource-group"], "rg-infra-dev")
+        self.assertNotIn("loadBalancerIP", service)
+        self.assertNotIn("service.beta.kubernetes.io/azure-dns-label-name", service["annotations"])
+
+    def test_https_listener_allows_agents_only(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        gateway = next(d for d in docs if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")
+        https = next(l for l in gateway["spec"]["listeners"] if l["name"] == "https")
+        self.assertEqual(https["protocol"], "HTTPS")
+        self.assertEqual(https["tls"]["certificateRefs"], [{"name": "public-tls"}])
+        self.assertEqual(
+            https["allowedRoutes"]["namespaces"]["selector"]["matchExpressions"],
+            [{"key": "spudossity.io/domain", "operator": "In", "values": ["agents"]}],
+        )
+        policy = next(d for d in docs if d["kind"] == "ClientTrafficPolicy" and d["metadata"]["name"] == "public-headers")
+        self.assertEqual(policy["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"], "2")
+
+    def test_proxy_container_has_resource_limits(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        resources = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["resources"]
+        for side in ("requests", "limits"):
+            self.assertIn("cpu", resources[side])
+            self.assertIn("memory", resources[side])
