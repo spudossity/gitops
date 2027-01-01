@@ -13,6 +13,8 @@ import sys
 import jsonschema
 import yaml
 
+# Repo root comes from this file, not the cwd, so running from another directory cannot skip checks.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CRDS = ("applications.argoproj.io", "applicationsets.argoproj.io", "appprojects.argoproj.io")
 PRUNE_FALSE = "argocd.argoproj.io/sync-options"
 GITOPS_REPO = "https://github.com/spudossity/gitops.git"
@@ -209,7 +211,9 @@ def has_prune_false(doc):
 def main():
     rendered, *manifests = sys.argv[1:]
     schemas = {}
-    for doc in yaml.safe_load_all(open(rendered)):
+    with open(rendered) as f:
+        rendered_docs = list(yaml.safe_load_all(f))
+    for doc in rendered_docs:
         if doc and doc.get("kind") == "CustomResourceDefinition":
             name = doc["metadata"]["name"]
             if name in CRDS:
@@ -228,7 +232,9 @@ def main():
     apps, projects, appsets = [], {}, []
     paths = sorted({p for m in manifests for p in glob.glob(m)})
     for path in paths:
-        for doc in yaml.safe_load_all(open(path)):
+        with open(path) as f:
+            docs = list(yaml.safe_load_all(f))
+        for doc in docs:
             if not doc:
                 continue
             kind = doc.get("kind")
@@ -320,7 +326,8 @@ def main():
             error(path, f"Application/{name}: destination {dest.get('server') or dest.get('name')} namespace {ns} "
                         f"is not permitted by AppProject/{project}")
 
-    check_appsets(appsets, projects, error)
+    check_appsets(appsets, projects, error, root=ROOT)
+    check_namespaces(ROOT, projects, error)
 
     print(f"checked {len(apps)} Application, {len(appsets)} ApplicationSet and {len(projects)} AppProject manifest(s)")
     return 1 if failed or not apps else 0
@@ -338,7 +345,8 @@ def load_domains(root):
             problems.append((f"workloads/{app}/domain.json", "missing; every workload must declare its domain"))
             continue
         try:
-            value = json.load(open(f)).get("domain")
+            with open(f) as fh:
+                value = json.load(fh).get("domain")
         except (ValueError, AttributeError):
             value = None
         if not isinstance(value, str) or not value:
@@ -346,6 +354,56 @@ def load_domains(root):
             continue
         domains[app] = value
     return domains, problems
+
+
+def namespace_app(ns):
+    """Exact <app>-<env> split: env is the last hyphen-free segment, so 'mcp-gateway-dev' is app
+    'mcp-gateway', never app 'mcp'. Returns None when ns has no '-'."""
+    app, sep, env = ns.rpartition("-")
+    return app if sep and app and env else None
+
+
+def load_namespaces(root):
+    """Namespace manifests in clusters/*/dev/namespaces/*.yaml (.example files are not matched)."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(root, "clusters", "*", "dev", "namespaces", "*.yaml"))):
+        with open(path) as f:
+            docs = list(yaml.safe_load_all(f))
+        rel = os.path.relpath(path, root)
+        found += [(rel, d) for d in docs if d and d.get("kind") == "Namespace"]
+    return found
+
+
+def check_namespaces(root, projects, error):
+    """Each workload namespace carries the domain label from workloads/<app>/domain.json and is a
+    destination of AppProject/<domain> and of no other domain project."""
+    domains, _ = load_domains(root)
+    namespaces = load_namespaces(root)
+    if domains and not namespaces:
+        error("clusters/*/dev/namespaces", "no Namespace manifests found; workload namespaces must be declared")
+    domain_projects = set(domains.values())
+    for path, doc in namespaces:
+        ns = (doc.get("metadata") or {}).get("name", "")
+        app = namespace_app(ns)
+        if app not in domains:
+            error(path, f"Namespace/{ns} is not <app>-<env> of any workloads/<app> with a domain.json")
+            continue
+        domain = domains[app]
+        label = ((doc.get("metadata") or {}).get("labels") or {}).get("spudossity.io/domain")
+        if not label:
+            error(path, f"Namespace/{ns} must set label spudossity.io/domain")
+        elif label != domain:
+            error(path, f"Namespace/{ns} label spudossity.io/domain is {label!r} but "
+                        f"workloads/{app}/domain.json says {domain!r}")
+        for project in sorted(domain_projects | ({label} if label else set())):
+            listed = project in projects and any(
+                d.get("namespace") == ns for d in projects[project][1].get("spec", {}).get("destinations") or []
+            )
+            if project == domain and not listed:
+                error(path, f"Namespace/{ns} must be a destination of AppProject/{domain}")
+            elif project != domain and listed:
+                error(path, f"Namespace/{ns} (domain {domain!r}) must not be a destination of "
+                            f"AppProject/{project}")
 
 
 def check_domain_projects(projects, domains, error):
@@ -360,7 +418,7 @@ def check_domain_projects(projects, domains, error):
                 error(path, f"AppProject/{domain} destination namespace {ns!r} must be an explicit namespace")
                 continue
             for app, app_domain in domains.items():
-                if ns.startswith(app + "-") and app_domain != domain:
+                if namespace_app(ns) == app and app_domain != domain:
                     error(path, f"AppProject/{domain} lists namespace {ns} of app {app}, whose "
                                 f"domain.json says {app_domain!r}")
 
@@ -368,7 +426,7 @@ def check_domain_projects(projects, domains, error):
 def check_appsets(appsets, projects, error, root=None):
     """ApplicationSets that generate workload Applications must list explicit overlays whose
     domain.json names the ApplicationSet's project and domain label; each overlay is listed once."""
-    root = root or os.getcwd()
+    root = root or ROOT
     domains, problems = load_domains(root)
     for path, msg in problems:
         error(path, msg)
@@ -436,10 +494,10 @@ def check_appsets(appsets, projects, error, root=None):
                                      f"ApplicationSet, found {len(names)}: {names}")
 
     check_domain_projects(projects, domains, error)
-    check_directory_generators(appsets, error)
+    check_directory_generators(appsets, error, root)
 
 
-def check_directory_generators(appsets, error):
+def check_directory_generators(appsets, error, root=ROOT):
     """ApplicationSet git directory generators match with Go path.Match, where '**' is not recursive."""
     directories = None
     for path, doc in appsets:
@@ -460,7 +518,7 @@ def check_directory_generators(appsets, error):
             if bad:
                 continue
             if directories is None:
-                directories = repo_directories(os.getcwd())
+                directories = repo_directories(root)
             for directory in directories:
                 try:
                     included = any(path_match(str(d.get("path", "")), directory) for d in dirs if not d.get("exclude"))

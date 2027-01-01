@@ -5,6 +5,6 @@ kind: Namespace
 metadata:
   name: template-app
   labels:
-    spudossity.io/domain: workloads
+    spudossity.io/domain: agents
   annotations:
     argocd.argoproj.io/sync-options: Prune=false

@@ -19,7 +19,8 @@ PROJECTS = os.path.join(ROOT, "clusters/aks-eastus2-01/platform/projects")
 
 
 def load(path):
-    return yaml.safe_load(open(path))
+    with open(path) as f:
+        return yaml.safe_load(f)
 
 
 class DomainChecks(unittest.TestCase):
@@ -128,7 +129,128 @@ class DomainChecks(unittest.TestCase):
 
 
 def load_json(path):
-    return json.load(open(path))
+    with open(path) as f:
+        return json.load(f)
+
+
+class NamespaceChecks(unittest.TestCase):
+    def setUp(self):
+        self.projects = {
+            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "apps", "domain-namespaces")
+        }
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        self.apps = ["orchestrator", "specialist"]
+        for app in self.apps:
+            self.write_domain(app, "agents")
+            self.write_ns(f"{app}-dev", "agents")
+
+    def write_domain(self, app, domain):
+        os.makedirs(os.path.join(self.root, "workloads", app), exist_ok=True)
+        with open(os.path.join(self.root, "workloads", app, "domain.json"), "w") as f:
+            json.dump({"domain": domain}, f)
+
+    def write_ns(self, name, domain=None, fname=None):
+        d = os.path.join(self.root, "clusters", "c1", "dev", "namespaces")
+        os.makedirs(d, exist_ok=True)
+        meta = {"name": name}
+        if domain:
+            meta["labels"] = {"spudossity.io/domain": domain}
+        with open(os.path.join(d, (fname or name) + ".yaml"), "w") as f:
+            yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": meta}, f)
+
+    def run_checks(self, projects=None, root=None):
+        errors = []
+        va.check_namespaces(root or self.root, projects or self.projects, lambda p, m: errors.append(f"{p}: {m}"))
+        return errors
+
+    def test_valid_namespaces_pass(self):
+        self.assertEqual(self.run_checks(), [])
+
+    def test_repo_all_six_namespaces_carry_agents_label(self):
+        found = va.load_namespaces(ROOT)
+        self.assertEqual(len(found), 6)
+        for path, doc in found:
+            self.assertEqual(doc["metadata"]["labels"]["spudossity.io/domain"], "agents", path)
+        self.assertEqual(self.run_checks(root=ROOT), [])
+
+    def test_namespace_label_differs_from_domain_json_fails(self):
+        self.write_ns("specialist-dev", "workloads")
+        errors = self.run_checks()
+        self.assertTrue(any("specialist-dev" in e and "domain.json" in e for e in errors), errors)
+
+    def test_namespace_missing_label_fails(self):
+        self.write_ns("specialist-dev")
+        errors = self.run_checks()
+        self.assertTrue(any("must set label" in e for e in errors), errors)
+
+    def test_namespace_not_destination_of_own_domain_project_fails(self):
+        projects = copy.deepcopy(self.projects)
+        dests = projects["agents"][1]["spec"]["destinations"]
+        dests[:] = [d for d in dests if d["namespace"] != "specialist-dev"]
+        errors = self.run_checks(projects)
+        self.assertTrue(any("specialist-dev must be a destination of AppProject/agents" in e for e in errors), errors)
+
+    def test_namespace_destination_of_other_domain_project_fails(self):
+        projects = copy.deepcopy(self.projects)
+        projects["erp"] = ("erp.yaml", {"spec": {"destinations": [{"namespace": "specialist-dev"}]}})
+        self.write_domain("billing", "erp")
+        errors = self.run_checks(projects)
+        self.assertTrue(any("must not be a destination of AppProject/erp" in e for e in errors), errors)
+
+    def test_namespace_matching_is_exact_app_env_not_prefix(self):
+        # 'mcp-gateway-dev' must resolve to app 'mcp-gateway', not to app 'mcp' by prefix.
+        self.assertEqual(va.namespace_app("mcp-gateway-dev"), "mcp-gateway")
+        self.write_domain("mcp", "erp")
+        self.write_domain("mcp-gateway", "agents")
+        self.write_ns("mcp-gateway-dev", "agents")
+        projects = copy.deepcopy(self.projects)
+        projects["erp"] = ("erp.yaml", {"spec": {"destinations": []}})
+        errors = self.run_checks(projects)
+        self.assertEqual(errors, [])
+
+    def test_domain_project_prefix_namespace_of_other_app_not_flagged(self):
+        self.write_domain("mcp", "erp")
+        projects = copy.deepcopy(self.projects)
+        projects["agents"][1]["spec"]["destinations"].append({"namespace": "mcp-gateway-dev"})
+        errors = []
+        va.check_domain_projects(projects, {"mcp": "erp", "mcp-gateway": "agents"}, lambda p, m: errors.append(m))
+        self.assertEqual(errors, [])
+
+    def test_namespace_of_unknown_app_fails(self):
+        self.write_ns("ghost-dev", "agents")
+        errors = self.run_checks()
+        self.assertTrue(any("ghost-dev" in e and "not <app>-<env>" in e for e in errors), errors)
+
+    def test_root_resolved_from_file_not_cwd(self):
+        self.assertEqual(va.ROOT, os.path.abspath(ROOT))
+        old = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, old)
+        errors = []
+        va.check_appsets([("w.yaml", load(APPSET))], self.projects, lambda p, m: errors.append(m))
+        self.assertEqual(errors, [])
+
+    def test_no_namespace_manifests_fails_instead_of_skipping(self):
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        os.makedirs(os.path.join(empty.name, "workloads", "orchestrator"))
+        with open(os.path.join(empty.name, "workloads", "orchestrator", "domain.json"), "w") as f:
+            json.dump({"domain": "agents"}, f)
+        errors = self.run_checks(root=empty.name)
+        self.assertTrue(any("no Namespace manifests" in e for e in errors), errors)
+
+    def test_files_are_closed_no_resource_warnings(self):
+        import warnings
+        import gc
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            va.load_domains(ROOT)
+            va.load_namespaces(ROOT)
+            load_json(os.path.join(ROOT, "workloads/_template/domain.json"))
+            gc.collect()
+        self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
 
 
 if __name__ == "__main__":
