@@ -329,6 +329,12 @@ jobs:
           sed -i 's/type: ClusterIP/type: LoadBalancer/' "$work/workloads/negative/base/service.yaml"
           expect_violation "Service of type LoadBalancer" "::error::deny block-load-balancer on Service negative/template-app"
 
+          rm -rf "$work"
+          mkdir -p "$work"
+          cp -r apps workloads "$work/"
+          sed -i 's/type: ClusterIP/type: LoadBalancer/' "$work/apps/temporal/base/service.yaml"
+          expect_violation "add-on Service of type LoadBalancer" "::error::deny block-load-balancer on Service temporal/temporal"
+
           rm -rf "$work/workloads"
           if python scripts/check-gator.py "$RUNNER_TEMP/gator" "$work"; then
             echo "::error::gator check passed with no workloads/*/overlays/<cluster>/<env>"
