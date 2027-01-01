@@ -244,8 +244,10 @@ class NamespaceChecks(unittest.TestCase):
         self.write_domain("mcp", "erp")
         self.write_domain("mcp-gateway", "agents")
         self.write_ns("mcp-gateway-dev", "agents")
+        self.write_ns("mcp-dev", "erp")
         projects = copy.deepcopy(self.projects)
-        projects["erp"] = ("erp.yaml", {"spec": {"destinations": []}})
+        projects["agents"][1]["spec"]["destinations"].append({"namespace": "mcp-gateway-dev"})
+        projects["erp"] = ("erp.yaml", {"spec": {"destinations": [{"namespace": "mcp-dev"}]}})
         errors = self.run_checks(projects)
         self.assertEqual(errors, [])
 
