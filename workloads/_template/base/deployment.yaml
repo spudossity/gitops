@@ -25,7 +25,7 @@ spec:
         - name: template-app
           image: crspudossity.azurecr.io/apps/template-app:0.1.0
           # Opt-in Temporal: uncomment if this workload talks to Temporal. Its namespace must be
-          # labeled spudossity.io/domain: workloads (see apps/temporal/base/networkpolicy.yaml).
+          # labeled spudossity.io/domain: agents (see apps/temporal/base/networkpolicy.yaml).
           # env:
           #   - name: TEMPORAL_ADDRESS
           #     value: temporal.temporal.svc.cluster.local:7233

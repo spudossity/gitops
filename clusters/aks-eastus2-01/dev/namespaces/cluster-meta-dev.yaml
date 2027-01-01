@@ -4,6 +4,6 @@ kind: Namespace
 metadata:
   name: cluster-meta-dev
   labels:
-    spudossity.io/domain: workloads
+    spudossity.io/domain: agents
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
