@@ -23,6 +23,7 @@ ALLOWED = {
     "scripts/test_projects.py",
     "scripts/test_validate_applications.py",
     "scripts/test_games_footprint.py",
+    "CHANGELOG.md",  # release-please generated history; never edited to remove games
 }
 
 
@@ -33,10 +34,19 @@ def git_grep(pattern):
     return [p for p in result.stdout.splitlines() if p]
 
 
+def unlisted(paths):
+    return [p for p in paths if p not in ALLOWED and not p.startswith("workloads/games/")]
+
+
 class GamesFootprint(unittest.TestCase):
     def test_games_references_are_only_in_listed_paths(self):
-        unlisted = [p for p in git_grep("games") if p not in ALLOWED and not p.startswith("workloads/games/")]
-        self.assertEqual(unlisted, [])
+        self.assertEqual(unlisted(git_grep("games")), [])
+
+    def test_changelog_is_allowed(self):
+        self.assertEqual(unlisted(["CHANGELOG.md"]), [])
+
+    def test_other_unlisted_path_still_fails(self):
+        self.assertEqual(unlisted(["CHANGELOG.md", "README.md", "docs/CHANGELOG.md"]), ["README.md", "docs/CHANGELOG.md"])
 
     def test_no_sudoku_references(self):
         hits = [p for p in git_grep("sudoku") if p != "scripts/test_games_footprint.py"]
