@@ -1,0 +1,18 @@
+- op: replace
+  path: /spec/template/spec/containers/0/args/3
+  value: --acme-http01-solver-image=crspudossity.azurecr.io/mirror/quay.io/jetstack/cert-manager-acmesolver@sha256:8430c859d7af007f7d89dd715a1c8e8cf6fc02e64cda7ca34a91878f5dd77630
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --config=/var/cert-manager/config/config.yaml
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts
+  value:
+    - name: gateway-api-config
+      mountPath: /var/cert-manager/config
+      readOnly: true
+- op: add
+  path: /spec/template/spec/volumes
+  value:
+    - name: gateway-api-config
+      configMap:
+        name: cert-manager-gateway-api

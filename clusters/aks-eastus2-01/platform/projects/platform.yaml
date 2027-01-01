@@ -62,3 +62,5 @@ spec:
       kind: ValidatingAdmissionPolicy
     - group: admissionregistration.k8s.io
       kind: ValidatingAdmissionPolicyBinding
+    - group: cert-manager.io
+      kind: ClusterIssuer
