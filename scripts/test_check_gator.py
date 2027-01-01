@@ -242,5 +242,61 @@ class SelectorKeys(unittest.TestCase):
         self.assertFalse(check_gator.selector_matches({"matchLabel": {"a": "b"}}, {}))
 
 
+def games_route(namespace="games-dev", path="/games/", rewrite=False):
+    filters = [{"type": "ResponseHeaderModifier", "responseHeaderModifier": {"set": [
+        {"name": "X-Content-Type-Options", "value": "nosniff"},
+        {"name": "X-Frame-Options", "value": "DENY"},
+        {"name": "Referrer-Policy", "value": "no-referrer"},
+    ]}}]
+    if rewrite:
+        filters.insert(0, {"type": "URLRewrite", "urlRewrite": {
+            "path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/"}}})
+    return {
+        "kind": "HTTPRoute",
+        "metadata": {"name": "games", "namespace": namespace, "labels": {"spudossity.io/expose": "true"}},
+        "spec": {
+            "parentRefs": [{"name": "public", "namespace": "gateway", "sectionName": "https"}],
+            "rules": [{"matches": [{"path": {"type": "PathPrefix", "value": path}}], "filters": filters,
+                       "backendRefs": [{"name": "games", "port": 8080}]}],
+        },
+    }
+
+
+def gateway_policy(namespace):
+    return {"kind": "NetworkPolicy", "metadata": {"name": "allow-gateway", "namespace": namespace},
+            "spec": {"ingress": [{"from": [{"namespaceSelector": {
+                "matchLabels": {"kubernetes.io/metadata.name": "gateway"}}}]}]}}
+
+
+class GamesRouteException(unittest.TestCase):
+    def errs(self, route, app="games"):
+        return check_gator.check_httproute(route, app, [gateway_policy(route["metadata"]["namespace"])], "fixture")
+
+    def test_games_route_without_rewrite_is_accepted(self):
+        self.assertEqual(self.errs(games_route()), [])
+
+    def test_games_route_without_trailing_slash_is_accepted(self):
+        self.assertEqual(self.errs(games_route(path="/games")), [])
+
+    def test_games_route_with_rewrite_is_rejected(self):
+        self.assertTrue(any("must not use URLRewrite" in e for e in self.errs(games_route(rewrite=True))))
+
+    def test_other_app_without_rewrite_is_rejected(self):
+        route = games_route(namespace="orchestrator-dev", path="/orchestrator")
+        self.assertTrue(any("missing URLRewrite" in e for e in self.errs(route, app="orchestrator")))
+
+    def test_games_name_in_another_namespace_keeps_rewrite_requirement(self):
+        route = games_route(namespace="other-dev")
+        self.assertTrue(any("missing URLRewrite" in e for e in self.errs(route)))
+
+    def test_games_route_other_path_is_rejected(self):
+        self.assertTrue(any("path must be" in e for e in self.errs(games_route(path="/games/other"))))
+
+    def test_games_route_still_requires_security_headers(self):
+        route = games_route()
+        route["spec"]["rules"][0]["filters"] = []
+        self.assertTrue(any("response header" in e for e in self.errs(route)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -240,6 +240,10 @@ class GatewayTest(unittest.TestCase):
         self.assertTrue(agents)
         namespace_labels.setdefault("cert-manager", {})
         namespace_labels.setdefault("arbitrary", {})
+        # The games-dev namespace lands in a later change; model its label from the design.
+        namespace_labels.setdefault("games-dev", {"spudossity.io/domain": "games"})
+        namespace_labels.setdefault("unlisted-domain", {"spudossity.io/domain": "other"})
+        admitted_domains = {"agents", "games"}
 
         redirect = next(d for d in gateway if d["kind"] == "HTTPRoute" and d["metadata"]["name"] == "https-redirect")
         self.assertEqual(redirect["metadata"]["namespace"], gateway_namespace)
@@ -249,6 +253,12 @@ class GatewayTest(unittest.TestCase):
         for ns in sorted(set(namespace_labels) - {gateway_namespace}):
             with self.subTest(listener="http", namespace=ns):
                 self.assertFalse(self.admits(listeners["http"], gateway_namespace, ns, namespace_labels))
+
+        self.assertTrue(self.admits(listeners["https"], gateway_namespace, "games-dev", namespace_labels))
+        for ns in sorted(set(namespace_labels) - {gateway_namespace}):
+            expected = namespace_labels[ns].get("spudossity.io/domain") in admitted_domains
+            with self.subTest(listener="https", namespace=ns):
+                self.assertEqual(self.admits(listeners["https"], gateway_namespace, ns, namespace_labels), expected)
 
     def test_https_redirect_route_redirects_http_listener_to_https(self):
         gateway = self.render("apps/gateway/overlays/aks-eastus2-01")

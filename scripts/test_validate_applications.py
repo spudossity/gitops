@@ -129,6 +129,10 @@ class DomainChecks(unittest.TestCase):
         for n in ("agents", "domain-namespaces"):
             self.assertTrue(va.has_prune_false(self.projects[n][1]), n)
 
+    def test_games_project_prune_false(self):
+        games = load(os.path.join(PROJECTS, "games.yaml"))
+        self.assertTrue(va.has_prune_false(games))
+
 
 def load_json(path):
     with open(path) as f:
@@ -444,7 +448,7 @@ class DomainProjectBoundaries(unittest.TestCase):
         return projects
 
     def test_repo_domain_projects_pass(self):
-        self.assertEqual(sorted(self.domains), ["agents", "domain-namespaces"])
+        self.assertEqual(sorted(self.domains), ["agents", "domain-namespaces", "games"])
         self.assertEqual(self.check(), [])
 
     def test_extra_source_repo_fails_for_every_domain_project(self):
@@ -514,6 +518,13 @@ class DomainProjectBoundaries(unittest.TestCase):
             self.assertTrue(any("clusterResourceWhitelist" in e for e in errors), (extra, errors))
         errors = self.check(self.mutated("agents", lambda s: s.pop("clusterResourceWhitelist")))
         self.assertEqual(errors, [])
+
+    def test_games_cluster_resource_whitelist_is_empty(self):
+        self.assertEqual(va.DOMAIN_CLUSTER_RESOURCES["games"], [])
+        self.assertEqual(self.projects["games"][1]["spec"]["clusterResourceWhitelist"], [])
+        extra = [{"group": "", "kind": "Namespace"}]
+        errors = self.check(self.mutated("games", lambda s: s.update(clusterResourceWhitelist=extra)))
+        self.assertTrue(any("AppProject/games" in e and "clusterResourceWhitelist" in e for e in errors), errors)
 
     def test_domain_namespaces_cluster_resource_whitelist_is_namespace_only(self):
         self.assertEqual(self.projects["domain-namespaces"][1]["spec"]["clusterResourceWhitelist"],

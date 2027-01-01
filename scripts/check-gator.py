@@ -342,6 +342,14 @@ def prefixes_overlap(a, b):
     return a == b or a.startswith(b) or b.startswith(a)
 
 
+GAMES_ROUTE = ("games", "games-dev")
+
+
+def is_games_route(route, app):
+    """The games PWA route is the one app route served without a rewrite (design games.md, Route)."""
+    return (app, _meta(route).get("namespace")) == GAMES_ROUTE
+
+
 def check_httproute(route, app, docs, rel):
     name = _meta(route).get("name")
     where = f"{rel}: HTTPRoute {name}"
@@ -363,6 +371,7 @@ def check_httproute(route, app, docs, rel):
         if headers.get(key) != value:
             errors.append(f"{where}: missing response header {key}: {value}")
     rules = (route.get("spec") or {}).get("rules") or []
+    games = is_games_route(route, app)
     if not rules:
         errors.append(f"{where}: has no rules")
     for rule in rules:
@@ -375,9 +384,13 @@ def check_httproute(route, app, docs, rel):
             ptype, value = path.get("type"), path.get("value")
             if ptype == "RegularExpression":
                 errors.append(f"{where}: RegularExpression path is not allowed")
-            elif ptype != "PathPrefix" or not app or value != f"/{app}":
-                errors.append(f"{where}: path must be PathPrefix /{app}")
-        if not has_prefix_rewrite(rule):
+            elif ptype != "PathPrefix" or not app or (
+                    value not in (f"/{app}", f"/{app}/") if games else value != f"/{app}"):
+                errors.append(f"{where}: path must be PathPrefix /{app}" + ("/" if games else ""))
+        if games:
+            if any(f.get("type") == "URLRewrite" for f in rule.get("filters") or []):
+                errors.append(f"{where}: games route must not use URLRewrite")
+        elif not has_prefix_rewrite(rule):
             errors.append(f"{where}: missing URLRewrite ReplacePrefixMatch /")
     if app and not app_has_gateway_ingress(docs):
         errors.append(f"{where}: app namespace has no ingress NetworkPolicy from gateway")
