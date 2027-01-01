@@ -49,7 +49,7 @@ class DomainChecks(unittest.TestCase):
         va.check_appsets(
             [("workloads.yaml", appset or self.appset)],
             projects or self.projects,
-            lambda path, msg: errors.append(msg),
+            lambda path, msg: errors.append(f"{path}: {msg}"),
             root=self.root,
         )
         return errors
@@ -120,7 +120,7 @@ class DomainChecks(unittest.TestCase):
     def test_missing_domain_json_fails(self):
         os.remove(os.path.join(self.root, "workloads", "specialist", "domain.json"))
         errors = self.run_checks()
-        self.assertTrue(any("specialist/domain.json" in e and "missing" in e for e in errors), errors)
+        self.assertTrue(any("workloads/specialist/domain.json" in e and "missing" in e for e in errors), errors)
 
     def test_agents_project_prune_false(self):
         for n in ("agents", "domain-namespaces"):
