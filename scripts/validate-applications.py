@@ -464,6 +464,14 @@ def load_policies(root):
 
 # Domain projects may not widen cluster-scoped access: agents gets none, domain-namespaces only Namespace.
 DOMAIN_CLUSTER_RESOURCES = {"agents": [], "domain-namespaces": [{"group": "", "kind": "Namespace"}]}
+GLOB_CHARS = "*?[!"
+
+
+def _kinds(whitelist):
+    """clusterResourceWhitelist as a set of (group, kind), so entry order does not matter."""
+    return {(e.get("group"), e.get("kind")) for e in whitelist or []}
+
+
 SYSTEM_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease"}
 
 
@@ -481,10 +489,17 @@ def check_domain_boundaries(projects, error):
         for d in spec.get("destinations") or []:
             if d.get("server") != IN_CLUSTER or d.get("name"):
                 error(path, f"AppProject/{name} destination {d} must use server {IN_CLUSTER}")
-            if d.get("namespace") in platform_ns:
-                error(path, f"AppProject/{name} destination namespace {d.get('namespace')!r} is a platform namespace")
+            ns = d.get("namespace")
+            if isinstance(ns, str) and any(c in ns for c in GLOB_CHARS):
+                error(path, f"AppProject/{name} destination namespace {ns!r} must not contain a glob "
+                            f"character ({GLOB_CHARS})")
+            if ns in platform_ns:
+                error(path, f"AppProject/{name} destination namespace {ns!r} is a platform namespace")
         pinned = DOMAIN_CLUSTER_RESOURCES.get(name)
-        if pinned is not None and (spec.get("clusterResourceWhitelist") or []) != pinned:
+        if pinned is None:
+            error(path, f"AppProject/{name} is not pinned: add it to DOMAIN_CLUSTER_RESOURCES in "
+                        f"scripts/validate-applications.py with its allowed clusterResourceWhitelist")
+        elif _kinds(spec.get("clusterResourceWhitelist")) != _kinds(pinned):
             error(path, f"AppProject/{name} clusterResourceWhitelist must be {pinned}")
 
 

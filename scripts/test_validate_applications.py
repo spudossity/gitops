@@ -483,6 +483,30 @@ class DomainProjectBoundaries(unittest.TestCase):
         for needle in ("sourceRepos", "must use server", "platform namespace"):
             self.assertTrue(any(needle in e for e in errors), (needle, errors))
 
+    def test_glob_destination_namespace_fails_for_every_domain_project(self):
+        for n in self.domains:
+            for ns in ("*", "kube-*", "team-?", "[a-z]*", "!argocd"):
+                errors = self.check(self.mutated(
+                    n, lambda s: s["destinations"].append({"server": va.IN_CLUSTER, "namespace": ns})))
+                self.assertTrue(any("glob character" in e for e in errors), (n, ns, errors))
+
+    def test_unlisted_project_with_wide_cluster_whitelist_fails(self):
+        projects = copy.deepcopy(self.projects)
+        projects["erp"] = ("erp.yaml", {"spec": {
+            "sourceRepos": [va.GITOPS_REPO],
+            "destinations": [{"server": va.IN_CLUSTER, "namespace": "erp-dev"}],
+            "clusterResourceWhitelist": [{"group": "*", "kind": "*"}]}})
+        errors = self.check(projects)
+        self.assertTrue(any("AppProject/erp" in e and "DOMAIN_CLUSTER_RESOURCES" in e for e in errors), errors)
+
+    def test_cluster_resource_whitelist_order_does_not_matter(self):
+        pinned = va.DOMAIN_CLUSTER_RESOURCES
+        va.DOMAIN_CLUSTER_RESOURCES = {**pinned, "agents": [
+            {"group": "", "kind": "Namespace"}, {"group": "rbac.authorization.k8s.io", "kind": "ClusterRole"}]}
+        self.addCleanup(setattr, va, "DOMAIN_CLUSTER_RESOURCES", pinned)
+        reordered = [{"kind": "ClusterRole", "group": "rbac.authorization.k8s.io"}, {"group": "", "kind": "Namespace"}]
+        self.assertEqual(self.check(self.mutated("agents", lambda s: s.update(clusterResourceWhitelist=reordered))), [])
+
     def test_agents_cluster_resource_whitelist_is_empty(self):
         self.assertEqual(self.projects["agents"][1]["spec"]["clusterResourceWhitelist"], [])
         for extra in ([{"group": "", "kind": "Namespace"}], [{"group": "*", "kind": "*"}]):
