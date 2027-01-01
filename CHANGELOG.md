@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/spudossity/gitops/compare/v0.4.0...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* relabel namespaces to agents and validate namespace domain labels ([#239](https://github.com/spudossity/gitops/issues/239)) ([7098810](https://github.com/spudossity/gitops/commit/709881050be271e77e939f1218ec88bcb4c3feb7))
+* switch dev-workloads to agents project with domain.json ([#237](https://github.com/spudossity/gitops/issues/237)) ([9585763](https://github.com/spudossity/gitops/commit/95857636eaa01e27dc306cebfcb32140395384cf))
+
 ## [0.4.0](https://github.com/spudossity/gitops/compare/v0.3.3...v0.4.0) (2027-01-01)
 
 
