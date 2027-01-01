@@ -48,12 +48,7 @@ spec:
       hostname: placeholder
       allowedRoutes:
         namespaces:
-          from: Selector
-          selector:
-            matchExpressions:
-              - key: spudossity.io/domain
-                operator: In
-                values: [agents]
+          from: Same
     - name: https
       port: 443
       protocol: HTTPS

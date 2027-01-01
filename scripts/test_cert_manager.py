@@ -103,11 +103,14 @@ class CertManagerTest(unittest.TestCase):
         self.assertEqual(cert["metadata"].get("namespace"), "gateway")
         self.assertEqual(cert["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave"), "2")
         self.assertEqual(cert["spec"]["issuerRef"], {"kind": "ClusterIssuer", "name": "letsencrypt-staging"})
-        hostname = next(
-            d for d in gateway
-            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "ingress-hostname"
-        )["data"]["hostname"]
+        hostname = load("apps/gateway/hostname/hostname.yaml")["data"]["hostname"]
         self.assertEqual(cert["spec"]["dnsNames"], [hostname])
+
+        for docs in (gateway, cert_manager):
+            self.assertEqual(
+                [d["metadata"]["name"] for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"].startswith("ingress-hostname")],
+                [],
+            )
 
 
 if __name__ == "__main__":

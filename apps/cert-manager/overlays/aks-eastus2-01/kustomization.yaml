@@ -16,13 +16,3 @@ replacements:
           name: public-tls
         fieldPaths:
           - spec.dnsNames.0
-  - source:
-      kind: ConfigMap
-      name: ingress-hostname
-      fieldPath: metadata.labels.spudossity\.io/replacement-copy
-    targets:
-      - select:
-          kind: ConfigMap
-          name: ingress-hostname
-        fieldPaths:
-          - metadata.name
