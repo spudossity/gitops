@@ -1,5 +1,6 @@
-# Gateway namespace: deny ingress by default, then open only the internet ports
-# on the Envoy proxy and the HTTP-01 solver port from those proxy pods.
+# Gateway namespace: deny ingress by default, then open the internet ports on
+# the Envoy proxy (TCP 10080 also from cert-manager) and the HTTP-01 solver
+# port from those proxy pods.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -34,6 +35,30 @@ spec:
           port: 10080
         - protocol: TCP
           port: 10443
+---
+# cert-manager HTTP-01 self-check hairpins through the public LB to Envoy with
+# externalTrafficPolicy Local and the cert-manager pod as source. ipBlock
+# 0.0.0.0/0 does not match pod IPs, so admit cert-manager explicitly on TCP 10080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-envoy-from-cert-manager
+  namespace: gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: envoy
+      app.kubernetes.io/component: proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cert-manager
+      ports:
+        - protocol: TCP
+          port: 10080
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

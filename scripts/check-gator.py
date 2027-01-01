@@ -555,6 +555,17 @@ def check_gateway_network_baseline(docs, rel):
             internet_ports.update(_ports(rule))
     if internet_ports != {("TCP", 10080), ("TCP", 10443)}:
         errors.append(f"{rel}: gateway internet ingress must allow TCP 10080 and 10443")
+    selfcheck = policies.get(("gateway", "allow-envoy-from-cert-manager"))
+    selfcheck_spec = (selfcheck or {}).get("spec") or {}
+    selfcheck_ok = (selfcheck_spec.get("podSelector") or {}) == {
+        "matchLabels": {"app.kubernetes.io/name": "envoy", "app.kubernetes.io/component": "proxy"}
+    } and any(
+        (rule.get("from") or []) == [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "cert-manager"}}}]
+        and _ports(rule) == [("TCP", 10080)]
+        for rule in selfcheck_spec.get("ingress") or []
+    )
+    if not selfcheck_ok:
+        errors.append(f"{rel}: gateway Envoy ingress from cert-manager on TCP 10080 is missing")
     solver = policies.get(("gateway", "allow-solver-from-envoy"))
     if not solver or not _policy_allows_port(solver, "ingress", 8089):
         errors.append(f"{rel}: gateway solver ingress on TCP 8089 from Envoy proxy pods is missing")
