@@ -78,9 +78,14 @@ class CertManagerTest(unittest.TestCase):
         for issuer in issuers:
             acme = issuer["spec"]["acme"]
             self.assertEqual(acme["server"], servers[issuer["metadata"]["name"]])
-            self.assertEqual(acme["solvers"], [{"http01": {"gatewayHTTPRoute": {"parentRefs": [
-                {"name": "public", "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
-            ]}}}])
+            # HTTP-01 solver Services default to NodePort, which Gatekeeper
+            # (block-nodeport-externalips) denies; require ClusterIP explicitly.
+            self.assertEqual(acme["solvers"], [{"http01": {"gatewayHTTPRoute": {
+                "serviceType": "ClusterIP",
+                "parentRefs": [
+                    {"name": "public", "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
+                ],
+            }}}])
             secrets.add(acme["privateKeySecretRef"]["name"])
         self.assertEqual(len(secrets), 2)
         platform = load("clusters/aks-eastus2-01/platform/projects/platform.yaml")["spec"]

@@ -12,6 +12,7 @@ spec:
     solvers:
       - http01:
           gatewayHTTPRoute:
+            serviceType: ClusterIP
             parentRefs:
               - name: public
                 namespace: gateway
