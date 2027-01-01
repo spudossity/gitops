@@ -349,7 +349,10 @@ class NamespaceChecks(unittest.TestCase):
         os.chdir(self.tmp.name)
         self.addCleanup(os.chdir, old)
         errors = []
-        va.check_appsets([("w.yaml", load(APPSET))], self.projects, lambda p, m: errors.append(m))
+        va.check_appsets(
+            [("w.yaml", load(APPSET)), ("g.yaml", load(GAMES_APPSET))],
+            self.projects, lambda p, m: errors.append(m),
+        )
         self.assertEqual(errors, [])
 
     def test_no_namespace_manifests_fails_instead_of_skipping(self):
