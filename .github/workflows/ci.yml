@@ -172,6 +172,76 @@ jobs:
           done < <(git ls-files '*kustomization.yaml' '*kustomization.yml' '*Kustomization')
           [ "$found" = 1 ] || echo "No kustomization files; skipped"
 
+      - name: Check Envoy Gateway add-on renders pinned images and standard CRDs
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          kubectl kustomize apps/gateway/base > "$RUNNER_TEMP/gateway-base.yaml"
+          kubectl kustomize apps/gateway/overlays/aks-eastus2-01 > "$RUNNER_TEMP/gateway-rendered.yaml"
+          python - "$RUNNER_TEMP/gateway-base.yaml" "$RUNNER_TEMP/gateway-rendered.yaml" <<'PY'
+          import sys
+
+          import yaml
+
+          with open("mirror/images.yaml") as f:
+              cfg = yaml.safe_load(f)
+          expected = set()
+          for e in cfg["images"]:
+              if e["source"].startswith("docker.io/envoyproxy/") and "@sha256:" in e["source"]:
+                  expected.add(cfg["registry"] + "/" + e["target"])
+          assert len(expected) == 3, f"expected 3 digest-pinned Envoy images, got {expected}"
+          standard = {
+              f"{name}.gateway.networking.k8s.io"
+              for name in (
+                  "backendtlspolicies", "gatewayclasses", "gateways", "grpcroutes",
+                  "httproutes", "listenersets", "referencegrants", "tcproutes",
+                  "tlsroutes", "udproutes",
+              )
+          }
+          for path in sys.argv[1:]:
+              with open(path) as f:
+                  docs = [d for d in yaml.load_all(f, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) if d]
+              crds = {d["metadata"]["name"]: d for d in docs if d["kind"] == "CustomResourceDefinition"}
+              gateway_crds = {n for n, d in crds.items() if d["spec"]["group"] != "gateway.envoyproxy.io"}
+              assert gateway_crds == standard, f"{path}: unexpected Gateway API CRDs {gateway_crds ^ standard}"
+              for name in standard:
+                  ann = crds[name]["metadata"].get("annotations", {})
+                  assert ann.get("gateway.networking.k8s.io/channel") == "standard", name
+                  assert ann.get("gateway.networking.k8s.io/bundle-version") == "v1.6.1", name
+              envoy_crds = {n for n, d in crds.items() if d["spec"]["group"] == "gateway.envoyproxy.io"}
+              assert len(envoy_crds) == 8, f"{path}: expected 8 Envoy Gateway CRDs"
+
+              images = set()
+
+              def walk(node):
+                  if isinstance(node, dict):
+                      assert "persistentVolumeClaim" not in node, f"{path}: persistentVolumeClaim found"
+                      for key, value in node.items():
+                          if key == "image" and isinstance(value, str):
+                              images.add(value)
+                          walk(value)
+                  elif isinstance(node, list):
+                      for item in node:
+                          walk(item)
+
+              for d in docs:
+                  assert d["kind"] not in ("Gateway", "PersistentVolumeClaim", "PersistentVolume"), (path, d["kind"])
+                  if d["kind"] == "Service":
+                      spec = d.get("spec") or {}
+                      assert spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs"), (path, d["metadata"]["name"])
+                  if d["kind"] in ("Deployment", "Job"):
+                      assert d["metadata"]["labels"]["app.kubernetes.io/version"] == "v1.10.1"
+                      walk(d["spec"])
+                  if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config":
+                      walk(yaml.safe_load(d["data"]["envoy-gateway.yaml"]))
+              assert images == expected, f"{path}: images {images} != digest-pinned mirrors {expected}"
+              print(f"ok {path}: Envoy Gateway v1.10.1, standard Gateway API CRDs, pinned mirrored images")
+          PY
+
+      - name: Check agents AppProject Gateway API rules
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          python -m unittest scripts/test_projects.py -v
+
       - name: Check Gatekeeper safety settings
         run: |
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
