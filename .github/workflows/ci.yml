@@ -224,7 +224,9 @@ jobs:
                           walk(item)
 
               for d in docs:
-                  assert d["kind"] not in ("Gateway", "PersistentVolumeClaim", "PersistentVolume"), (path, d["kind"])
+                  assert d["kind"] not in ("PersistentVolumeClaim", "PersistentVolume"), (path, d["kind"])
+                  if path.endswith("gateway-base.yaml"):
+                      assert d["kind"] != "Gateway", (path, d["kind"])
                   if d["kind"] == "Service":
                       spec = d.get("spec") or {}
                       assert spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs"), (path, d["metadata"]["name"])

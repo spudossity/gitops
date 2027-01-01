@@ -3,3 +3,16 @@ kind: Kustomization
 resources:
   - ../../base
   - clusterissuer-letsencrypt-staging.yaml
+  - ../../../gateway/hostname
+  - certificate-public-tls.yaml
+replacements:
+  - source:
+      kind: ConfigMap
+      name: ingress-hostname
+      fieldPath: data.hostname
+    targets:
+      - select:
+          kind: Certificate
+          name: public-tls
+        fieldPaths:
+          - spec.dnsNames.0
