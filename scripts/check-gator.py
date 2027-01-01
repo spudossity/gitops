@@ -250,6 +250,258 @@ def check_network_policies(rel, docs):
     return errors
 
 
+
+HSTS = "max-age=31536000; includeSubDomains"
+REQUIRED_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+ENVOY_PROXY_LABELS = {"app.kubernetes.io/name": "envoy", "app.kubernetes.io/component": "proxy"}
+
+
+def _labels(doc):
+    return (doc.get("metadata") or {}).get("labels") or {}
+
+
+def _meta(doc):
+    return doc.get("metadata") or {}
+
+
+def is_platform_redirect(route):
+    meta = _meta(route)
+    return meta.get("namespace") == "gateway" and meta.get("name") == "https-redirect"
+
+
+def redirect_errors(route):
+    errors = []
+    refs = (route.get("spec") or {}).get("parentRefs") or []
+    if not any(r.get("sectionName") == "http" and r.get("name") == "public" for r in refs):
+        errors.append("platform redirect route is not attached to listener http")
+    rules = (route.get("spec") or {}).get("rules") or []
+    ok = False
+    for rule in rules:
+        for f in rule.get("filters") or []:
+            rr = f.get("requestRedirect") or {}
+            if f.get("type") == "RequestRedirect" and rr.get("scheme") == "https" and rr.get("statusCode") == 301:
+                ok = True
+    if not ok:
+        errors.append("platform redirect route does not redirect to https with 301")
+    return errors
+
+
+def header_values(route):
+    found = {}
+    for rule in (route.get("spec") or {}).get("rules") or []:
+        for f in rule.get("filters") or []:
+            if f.get("type") != "ResponseHeaderModifier":
+                continue
+            mod = f.get("responseHeaderModifier") or {}
+            for item in (mod.get("set") or []) + (mod.get("add") or []):
+                if isinstance(item, dict) and item.get("name"):
+                    found[item["name"]] = item.get("value")
+    return found
+
+
+def has_prefix_rewrite(rule):
+    for f in rule.get("filters") or []:
+        if f.get("type") != "URLRewrite":
+            continue
+        path = ((f.get("urlRewrite") or {}).get("path") or {})
+        if path.get("type") == "ReplacePrefixMatch" and path.get("replacePrefixMatch") == "/":
+            return True
+    return False
+
+
+def app_has_gateway_ingress(docs):
+    for d in docs:
+        if d.get("kind") != "NetworkPolicy":
+            continue
+        for rule in (d.get("spec") or {}).get("ingress") or []:
+            for peer in rule.get("from") or []:
+                ns = (peer.get("namespaceSelector") or {}).get("matchLabels") or {}
+                if ns.get("kubernetes.io/metadata.name") == "gateway":
+                    return True
+    return False
+
+
+def route_prefixes(route):
+    prefixes = []
+    for rule in (route.get("spec") or {}).get("rules") or []:
+        for match in rule.get("matches") or []:
+            path = match.get("path") or {}
+            if path.get("type") == "PathPrefix" and isinstance(path.get("value"), str):
+                prefixes.append(path["value"])
+    return prefixes
+
+
+def prefixes_overlap(a, b):
+    # Design test 25 treats /orch and /orchestrator as overlapping, so this is a
+    # string prefix check. The same section says /orchestrator and
+    # /orchestrator-v2 do not overlap; string prefix disagrees with that sentence.
+    return a == b or a.startswith(b) or b.startswith(a)
+
+
+def check_httproute(route, app, docs, rel):
+    name = _meta(route).get("name")
+    where = f"{rel}: HTTPRoute {name}"
+    if is_platform_redirect(route):
+        return [f"{where}: {e}" for e in redirect_errors(route)]
+    errors = []
+    if _labels(route).get("spudossity.io/expose") != "true":
+        errors.append(f"{where}: missing label spudossity.io/expose: \"true\"")
+    if not app:
+        errors.append(f"{where}: not in a workloads/<app> overlay")
+    refs = (route.get("spec") or {}).get("parentRefs")
+    expected = [{"name": "public", "namespace": "gateway", "sectionName": "https"}]
+    if refs != expected:
+        errors.append(f"{where}: parentRefs must be gateway/public listener https")
+    if (route.get("spec") or {}).get("hostnames"):
+        errors.append(f"{where}: spec.hostnames must not be set")
+    headers = header_values(route)
+    for key, value in REQUIRED_HEADERS.items():
+        if headers.get(key) != value:
+            errors.append(f"{where}: missing response header {key}: {value}")
+    rules = (route.get("spec") or {}).get("rules") or []
+    if not rules:
+        errors.append(f"{where}: has no rules")
+    for rule in rules:
+        matches = rule.get("matches") or []
+        if not matches:
+            errors.append(f"{where}: rule has no matches")
+            continue
+        for match in matches:
+            path = match.get("path") or {}
+            ptype, value = path.get("type"), path.get("value")
+            if ptype == "RegularExpression":
+                errors.append(f"{where}: RegularExpression path is not allowed")
+            elif ptype != "PathPrefix" or not app or value != f"/{app}":
+                errors.append(f"{where}: path must be PathPrefix /{app}")
+        if not has_prefix_rewrite(rule):
+            errors.append(f"{where}: missing URLRewrite ReplacePrefixMatch /")
+    if app and not app_has_gateway_ingress(docs):
+        errors.append(f"{where}: app namespace has no ingress NetworkPolicy from gateway")
+    return errors
+
+
+def check_hsts(docs, rel):
+    policies = [
+        d for d in docs
+        if d.get("kind") == "ClientTrafficPolicy"
+        and _meta(d).get("name") == "public-headers"
+        and _meta(d).get("namespace") == "gateway"
+    ]
+    # The HSTS ClientTrafficPolicy is added by #246. If it is not rendered yet,
+    # do not fail the pre-exposure tree. If it is rendered, it must set HSTS.
+    errors = []
+    for policy in policies:
+        headers = (((policy.get("spec") or {}).get("headers") or {}).get("lateResponseHeaders") or {})
+        values = {}
+        for item in (headers.get("set") or []) + (headers.get("add") or []):
+            if isinstance(item, dict):
+                values[item.get("name")] = item.get("value")
+        if values.get("Strict-Transport-Security") != HSTS:
+            errors.append(f"{rel}: ClientTrafficPolicy/public-headers missing HSTS")
+    return errors
+
+
+def _ports(rule):
+    ports = []
+    for p in rule.get("ports") or []:
+        ports.append((p.get("protocol", "TCP"), p.get("port")))
+    return ports
+
+
+def check_internet_ingress(docs, rel):
+    errors = []
+    for d in docs:
+        if d.get("kind") != "NetworkPolicy":
+            continue
+        meta = _meta(d)
+        ns, name = meta.get("namespace"), meta.get("name")
+        for rule in (d.get("spec") or {}).get("ingress") or []:
+            world = False
+            for peer in rule.get("from") or []:
+                ib = peer.get("ipBlock") or {}
+                if ib.get("cidr") == "0.0.0.0/0":
+                    world = True
+            if not world:
+                continue
+            if ns == "gateway" and name == "gateway-internet-ingress":
+                peers = rule.get("from") or []
+                only_world = all(
+                    set(peer) == {"ipBlock"}
+                    and (peer.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0"
+                    and "except" not in (peer.get("ipBlock") or {})
+                    for peer in peers
+                )
+                ports = set(_ports(rule))
+                if not only_world or ports != {("TCP", 80), ("TCP", 443)}:
+                    errors.append(f"{rel}: NetworkPolicy gateway/gateway-internet-ingress allows internet ingress outside TCP 80 and 443")
+            else:
+                errors.append(f"{rel}: NetworkPolicy {ns}/{name}: internet ingress is only allowed on gateway/gateway-internet-ingress")
+    return errors
+
+
+def check_services(docs, rel):
+    errors = []
+    for d in docs:
+        if d.get("kind") == "Service":
+            spec = d.get("spec") or {}
+            meta = _meta(d)
+            ns, name = meta.get("namespace"), meta.get("name")
+            if spec.get("type") == "NodePort":
+                errors.append(f"{rel}: Service {ns}/{name} is NodePort")
+            if spec.get("externalIPs"):
+                errors.append(f"{rel}: Service {ns}/{name} sets externalIPs")
+            if spec.get("type") == "LoadBalancer":
+                labels = meta.get("labels") or {}
+                if not (ns == "gateway" and name == "public-gateway" and labels.get("spudossity.io/ingress-entrypoint") == "true"):
+                    errors.append(f"{rel}: LoadBalancer Service {ns}/{name} is not the pinned gateway/public-gateway")
+        if d.get("kind") == "EnvoyProxy":
+            svc = ((((d.get("spec") or {}).get("provider") or {}).get("kubernetes") or {}).get("envoyService") or {})
+            if svc.get("name") != "public-gateway":
+                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} envoyService.name must be public-gateway")
+            if (svc.get("labels") or {}).get("spudossity.io/ingress-entrypoint") != "true":
+                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} missing label spudossity.io/ingress-entrypoint")
+    return errors
+
+
+def check_gateway_network_baseline(docs, rel):
+    if not rel.startswith("apps/gateway/"):
+        return []
+    errors = []
+    policies = {( _meta(d).get("namespace"), _meta(d).get("name")): d for d in docs if d.get("kind") == "NetworkPolicy"}
+    solver = policies.get(("gateway", "allow-solver-from-envoy"))
+    if not solver or not _policy_allows_port(solver, "ingress", 8089):
+        errors.append(f"{rel}: gateway solver ingress on TCP 8089 from Envoy proxy pods is missing")
+    egress = policies.get(("gateway", "envoy-egress"))
+    if not egress or not _policy_allows_port(egress, "egress", 18000):
+        errors.append(f"{rel}: gateway egress to envoy-gateway-system on TCP 18000 is missing")
+    ctrl = policies.get(("envoy-gateway-system", "envoy-gateway-controller-ingress"))
+    if not ctrl or not _policy_allows_port(ctrl, "ingress", 18000):
+        errors.append(f"{rel}: controller ingress on TCP 18000 is missing")
+    for port in (9443, 19001):
+        if not ctrl or not _policy_allows_port(ctrl, "ingress", port):
+            errors.append(f"{rel}: controller ingress on TCP {port} is missing")
+    return errors
+
+
+def _policy_allows_port(policy, direction, port):
+    for rule in (policy.get("spec") or {}).get(direction) or []:
+        for p in rule.get("ports") or []:
+            if p.get("port") == port and p.get("protocol", "TCP") == "TCP":
+                return True
+    return False
+
+
+def check_addon_cilium(rel, docs):
+    errors = []
+    for d in docs:
+        if d.get("kind") in ("CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy"):
+            errors += check_cilium(rel, d)
+    return errors
+
 def main():
     if len(sys.argv) not in (2, 3):
         return fail("usage: check-gator.py <gator-binary> [repo-root]")
@@ -287,6 +539,17 @@ def check_cluster(gator, root, cluster):
     if not overlays:
         return fail(f"no workloads/*/overlays/{cluster}/* found")
 
+    addon_dirs = sorted(
+        p for p in glob.glob(os.path.join(root, "apps", "*", "overlays", cluster))
+        if os.path.isdir(p)
+    )
+    missing = [
+        os.path.relpath(p, root)
+        for p in addon_dirs
+        if not any(os.path.isfile(os.path.join(p, name)) for name in ("kustomization.yaml", "kustomization.yml", "Kustomization"))
+    ]
+    if missing:
+        return fail("add-on overlay directories have no kustomization file: " + ", ".join(missing))
     addon_overlays = sorted(
         os.path.dirname(p)
         for p in glob.glob(os.path.join(root, "apps", "*", "overlays", cluster, "kustomization.y*ml"))
@@ -296,6 +559,7 @@ def check_cluster(gator, root, cluster):
 
     objects = []
     checked = []
+    exposed_prefixes = []
     for overlay in overlays:
         rel = os.path.relpath(overlay, root)
         app = rel.split(os.sep)[1]
@@ -306,6 +570,10 @@ def check_cluster(gator, root, cluster):
         if not docs:
             return fail(f"{rel} rendered no resources")
         np_errors = check_network_policies(rel, docs)
+        np_errors += check_services(docs, rel)
+        np_errors += check_internet_ingress(docs, rel)
+        for route in [d for d in docs if d.get("kind") == "HTTPRoute"]:
+            np_errors += check_httproute(route, app, docs, rel)
         if np_errors:
             for e in np_errors:
                 fail(e)
@@ -314,6 +582,8 @@ def check_cluster(gator, root, cluster):
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
         checked.append(rel)
+        for route in [d for d in docs if d.get("kind") == "HTTPRoute" and not is_platform_redirect(route)]:
+            exposed_prefixes.append((app, route_prefixes(route), rel))
 
     addon_checked = []
     for overlay in addon_overlays:
@@ -325,10 +595,32 @@ def check_cluster(gator, root, cluster):
             return fail(str(exc))
         if not docs:
             return fail(f"{rel} rendered no resources")
+        addon_errors = check_services(docs, rel)
+        addon_errors += check_internet_ingress(docs, rel)
+        addon_errors += check_addon_cilium(rel, docs)
+        addon_errors += check_hsts(docs, rel)
+        addon_errors += check_gateway_network_baseline(docs, rel)
+        for route in [d for d in docs if d.get("kind") == "HTTPRoute"]:
+            addon_errors += check_httproute(route, None, docs, rel)
+        if addon_errors:
+            for e in addon_errors:
+                fail(e)
+            return 1
         pods = sum(1 for d in docs if d.get("kind") == "Pod")
         print(f"{rel}: {len(docs)} objects ({pods} Pods)")
         objects += docs
         addon_checked.append(rel)
+
+    overlap_errors = []
+    flat = [(app, prefix, rel) for app, prefixes, rel in exposed_prefixes for prefix in prefixes]
+    for i, (app_a, a, rel_a) in enumerate(flat):
+        for app_b, b, rel_b in flat[i + 1:]:
+            if prefixes_overlap(a, b):
+                overlap_errors.append(f"HTTPRoute prefixes overlap: {a} ({rel_a}) and {b} ({rel_b})")
+    if overlap_errors:
+        for e in overlap_errors:
+            fail(e)
+        return 1
 
     with tempfile.TemporaryDirectory() as tmp:
         policy_file = os.path.join(tmp, "policies.yaml")

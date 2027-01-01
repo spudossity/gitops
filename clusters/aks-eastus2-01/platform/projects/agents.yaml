@@ -53,3 +53,11 @@ spec:
       kind: ListenerSet
     - group: gateway.envoyproxy.io
       kind: '*'
+    - group: cert-manager.io
+      kind: Certificate
+    - group: cert-manager.io
+      kind: Issuer
+    - group: cert-manager.io
+      kind: CertificateRequest
+    - group: acme.cert-manager.io
+      kind: '*'
