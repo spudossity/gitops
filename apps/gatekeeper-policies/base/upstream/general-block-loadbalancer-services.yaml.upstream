@@ -30,4 +30,14 @@ spec:
           input.review.object.metadata.namespace == "gateway"
           input.review.object.metadata.name == "public-gateway"
           input.review.object.metadata.labels["spudossity.io/ingress-entrypoint"] == "true"
+          input.review.object.metadata.annotations["service.beta.kubernetes.io/azure-pip-name"] == "pip-aks-infra-dev-ingress"
+          load_balancer_ip_ok
+        }
+
+        load_balancer_ip_ok {
+          not input.review.object.spec.loadBalancerIP
+        }
+
+        load_balancer_ip_ok {
+          input.review.object.spec.loadBalancerIP == "172.206.33.34"
         }

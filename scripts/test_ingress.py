@@ -179,7 +179,9 @@ class IngressNetworkAndServiceTests(unittest.TestCase):
         self.assertTrue(cg.check_services([self.svc("gateway", "other", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})], "gateway"))
 
     def test_ingress_16_pinned_loadbalancer_passes(self):
-        self.assertEqual(cg.check_services([self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})], "gateway"), [])
+        svc = self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})
+        svc["metadata"]["annotations"] = {"service.beta.kubernetes.io/azure-pip-name": "pip-aks-infra-dev-ingress"}
+        self.assertEqual(cg.check_services([svc], "gateway"), [])
 
     def test_ingress_17_pinned_loadbalancer_without_label(self):
         self.assertTrue(cg.check_services([self.svc("gateway", "public-gateway", "LoadBalancer")], "gateway"))
@@ -192,6 +194,31 @@ class IngressNetworkAndServiceTests(unittest.TestCase):
 
     def test_ingress_20_service_external_ips(self):
         self.assertTrue(cg.check_services([self.svc("orchestrator-dev", "app", external=["203.0.113.10"])], "workload"))
+
+
+    def test_ingress_27_missing_public_headers_fails(self):
+        self.assertTrue(cg.check_hsts([], "apps/gateway/overlays/aks-eastus2-01"))
+
+    def test_public_gateway_missing_pip_annotation_fails(self):
+        svc = self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})
+        self.assertTrue(cg.check_services([svc], "gateway"))
+
+    def test_public_gateway_pip_annotation_passes(self):
+        svc = self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})
+        svc["metadata"]["annotations"] = {"service.beta.kubernetes.io/azure-pip-name": "pip-aks-infra-dev-ingress"}
+        self.assertEqual(cg.check_services([svc], "gateway"), [])
+
+    def test_public_gateway_wrong_loadbalancerip_fails(self):
+        svc = self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})
+        svc["metadata"]["annotations"] = {"service.beta.kubernetes.io/azure-pip-name": "pip-aks-infra-dev-ingress"}
+        svc["spec"]["loadBalancerIP"] = "203.0.113.10"
+        self.assertTrue(cg.check_services([svc], "gateway"))
+
+    def test_public_gateway_matching_loadbalancerip_passes(self):
+        svc = self.svc("gateway", "public-gateway", "LoadBalancer", {"spudossity.io/ingress-entrypoint": "true"})
+        svc["metadata"]["annotations"] = {"service.beta.kubernetes.io/azure-pip-name": "pip-aks-infra-dev-ingress"}
+        svc["spec"]["loadBalancerIP"] = "172.206.33.34"
+        self.assertEqual(cg.check_services([svc], "gateway"), [])
 
     def test_ingress_28_cnp_world_ingress_fails(self):
         cnp = {

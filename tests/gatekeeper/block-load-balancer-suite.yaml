@@ -17,6 +17,18 @@ tests:
         object: block-load-balancer/deny-public-gateway-without-label.yaml
         assertions:
           - violations: "yes"
+      - name: deny-public-gateway-without-pip-annotation
+        object: block-load-balancer/deny-public-gateway-without-pip-annotation.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-public-gateway-wrong-loadbalancerip
+        object: block-load-balancer/deny-public-gateway-wrong-loadbalancerip.yaml
+        assertions:
+          - violations: "yes"
+      - name: allow-public-gateway-matching-loadbalancerip
+        object: block-load-balancer/allow-public-gateway-matching-loadbalancerip.yaml
+        assertions:
+          - violations: "no"
   - name: block-nodeport-externalips
     template: ../../apps/gatekeeper-policies/base/templates/block-nodeport-externalips.yaml
     constraint: ../../apps/gatekeeper-policies/base/constraints/block-nodeport-externalips.yaml
