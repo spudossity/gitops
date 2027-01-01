@@ -30,7 +30,7 @@ class DomainChecks(unittest.TestCase):
         self.appset = load(APPSET)
         self.projects = {
             n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml")))
-            for n in ("agents", "apps", "domain-namespaces")
+            for n in ("agents", "domain-namespaces")
         }
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -138,7 +138,7 @@ def load_json(path):
 class NamespaceChecks(unittest.TestCase):
     def setUp(self):
         self.projects = {
-            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "apps", "domain-namespaces")
+            n: (f"{n}.yaml", load(os.path.join(PROJECTS, f"{n}.yaml"))) for n in ("agents", "domain-namespaces")
         }
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -368,6 +368,43 @@ class DomainNamespacesApp(unittest.TestCase):
     def test_repo_dev_namespaces_app_uses_domain_namespaces_project(self):
         self.assertEqual(self.app["spec"]["project"], "domain-namespaces")
         self.assertNotIn("directory", self.app["spec"]["source"])
+
+
+class RetireAppsProject(unittest.TestCase):
+    """Design row 7: the legacy `apps` project and `workloads` domain value are gone."""
+
+    def test_no_apps_appproject_manifest(self):
+        self.assertFalse(os.path.exists(os.path.join(PROJECTS, "apps.yaml")))
+        names = {load(os.path.join(PROJECTS, f))["metadata"]["name"] for f in os.listdir(PROJECTS) if f.endswith(".yaml")}
+        self.assertNotIn("apps", names)
+
+    def test_no_application_or_appset_uses_project_apps(self):
+        for base, _, files in os.walk(os.path.join(ROOT, "clusters")):
+            for fname in files:
+                if not fname.endswith((".yaml", ".yml")):
+                    continue
+                with open(os.path.join(base, fname)) as f:
+                    for doc in yaml.safe_load_all(f):
+                        if not isinstance(doc, dict) or doc.get("kind") not in ("Application", "ApplicationSet"):
+                            continue
+                        spec = doc.get("spec") or {}
+                        project = spec.get("project") or ((spec.get("template") or {}).get("spec") or {}).get("project")
+                        self.assertNotEqual(project, "apps", os.path.join(base, fname))
+
+    def test_no_workloads_domain_label_value_in_repo(self):
+        needle = "spudossity.io/domain: " + "workloads"  # concatenated so this file does not match itself
+        out = subprocess.run(["git", "grep", "-n", "-F", needle], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertEqual(out.stdout, "")
+
+    def test_temporal_ingress_allows_only_agents_domain(self):
+        policy = load(os.path.join(ROOT, "apps/temporal/base/networkpolicy.yaml"))
+        values = [
+            peer["namespaceSelector"]["matchLabels"]["spudossity.io/domain"]
+            for rule in policy["spec"]["ingress"] for peer in rule["from"]
+            if "spudossity.io/domain" in ((peer.get("namespaceSelector") or {}).get("matchLabels") or {})
+        ]
+        self.assertEqual(values, ["agents"])
 
 
 if __name__ == "__main__":
