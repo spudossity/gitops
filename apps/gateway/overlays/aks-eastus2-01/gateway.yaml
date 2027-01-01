@@ -7,6 +7,8 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata:
   name: eg
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
 ---
@@ -15,6 +17,8 @@ kind: EnvoyProxy
 metadata:
   name: gateway
   namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   provider:
     type: Kubernetes
@@ -29,11 +33,16 @@ spec:
           service.beta.kubernetes.io/azure-pip-name: pip-aks-infra-dev-ingress
           service.beta.kubernetes.io/azure-load-balancer-resource-group: rg-infra-dev
 ---
+# Pre-exposure Gateway: HTTP-only until #246 exposes the Service as LoadBalancer
+# and lets cert-manager issue Secret gateway/public-tls. The https listener,
+# public-tls certificateRef, and HSTS ClientTrafficPolicy move to #246.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: public
   namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   gatewayClassName: eg
   infrastructure:
@@ -49,28 +58,14 @@ spec:
       allowedRoutes:
         namespaces:
           from: Same
-    - name: https
-      port: 443
-      protocol: HTTPS
-      hostname: placeholder
-      tls:
-        mode: Terminate
-        certificateRefs:
-          - name: public-tls
-      allowedRoutes:
-        namespaces:
-          from: Selector
-          selector:
-            matchExpressions:
-              - key: spudossity.io/domain
-                operator: In
-                values: [agents]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: https-redirect
   namespace: gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   parentRefs:
     - name: public
@@ -85,19 +80,3 @@ spec:
           requestRedirect:
             scheme: https
             statusCode: 301
----
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: ClientTrafficPolicy
-metadata:
-  name: public-headers
-  namespace: gateway
-spec:
-  targetRefs:
-    - group: gateway.networking.k8s.io
-      kind: Gateway
-      name: public
-  headers:
-    lateResponseHeaders:
-      set:
-        - name: Strict-Transport-Security
-          value: max-age=31536000; includeSubDomains

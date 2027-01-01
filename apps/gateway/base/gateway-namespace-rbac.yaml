@@ -94,3 +94,50 @@ subjects:
   - kind: ServiceAccount
     name: envoy-gateway
     namespace: envoy-gateway-system
+---
+# In GatewayNamespace mode Envoy Gateway's controller-runtime cache watches
+# ServiceAccounts, HorizontalPodAutoscalers, and PodDisruptionBudgets across
+# all namespaces (deployments/daemonsets/services/configmaps are already in the
+# upstream ClusterRole). Keep writes namespaced in Role above.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: envoy-gateway-gateway-namespace-infra-reader
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - autoscaling
+    resources:
+      - horizontalpodautoscalers
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: envoy-gateway-gateway-namespace-infra-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: envoy-gateway-gateway-namespace-infra-reader
+subjects:
+  - kind: ServiceAccount
+    name: envoy-gateway
+    namespace: envoy-gateway-system
