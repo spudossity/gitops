@@ -5,6 +5,7 @@ Usage: validate-applications.py <rendered-chart.yaml> <manifest.yaml>...
 """
 import fnmatch
 import glob
+import json
 import os
 import re
 import sys
@@ -325,23 +326,89 @@ def main():
     return 1 if failed or not apps else 0
 
 
-def check_appsets(appsets, projects, error):
-    """ApplicationSets that generate project apps Applications must only scan workloads/*."""
+def load_domains(root):
+    """Map workload app name -> domain from workloads/<app>/domain.json; _* directories are skipped."""
+    domains, problems = {}, []
+    for d in sorted(glob.glob(os.path.join(root, "workloads", "*", ""))):
+        app = os.path.basename(os.path.dirname(d))
+        if app.startswith("_"):
+            continue
+        f = os.path.join(d, "domain.json")
+        if not os.path.exists(f):
+            problems.append((f"workloads/{app}/domain.json", "missing; every workload must declare its domain"))
+            continue
+        try:
+            value = json.load(open(f)).get("domain")
+        except (ValueError, AttributeError):
+            value = None
+        if not isinstance(value, str) or not value:
+            problems.append((f"workloads/{app}/domain.json", 'must be a JSON object {"domain": "<name>"}'))
+            continue
+        domains[app] = value
+    return domains, problems
+
+
+def check_domain_projects(projects, domains, error):
+    """A domain project lists only namespaces (<app>-<env>) of apps in its own domain."""
+    for domain in sorted(set(domains.values())):
+        if domain not in projects:
+            continue
+        path, doc = projects[domain]
+        for d in doc.get("spec", {}).get("destinations") or []:
+            ns = d.get("namespace", "")
+            if not ns or any(c in ns for c in "*?!"):
+                error(path, f"AppProject/{domain} destination namespace {ns!r} must be an explicit namespace")
+                continue
+            for app, app_domain in domains.items():
+                if ns.startswith(app + "-") and app_domain != domain:
+                    error(path, f"AppProject/{domain} lists namespace {ns} of app {app}, whose "
+                                f"domain.json says {app_domain!r}")
+
+
+def check_appsets(appsets, projects, error, root=None):
+    """ApplicationSets that generate workload Applications must list explicit overlays whose
+    domain.json names the ApplicationSet's project and domain label; each overlay is listed once."""
+    root = root or os.getcwd()
+    domains, problems = load_domains(root)
+    for path, msg in problems:
+        error(path, msg)
+    listed = {}
     for path, doc in appsets:
         name = doc.get("metadata", {}).get("name")
         spec = doc.get("spec", {})
-        template_spec = (spec.get("template") or {}).get("spec") or {}
+        template = spec.get("template") or {}
+        template_spec = template.get("spec") or {}
+        project = template_spec.get("project")
         generators = spec.get("generators") or []
         dirs = [d for g in generators for d in (g.get("git") or {}).get("directories") or []]
         scans_workloads = any(str(d.get("path", "")).startswith("workloads/") and not d.get("exclude") for d in dirs)
-        if template_spec.get("project") != "apps" and not scans_workloads:
+        if project != "apps" and not scans_workloads:
             continue
-        if template_spec.get("project") != "apps":
-            error(path, f"ApplicationSet/{name} scans workloads/ but template spec.project is not apps")
-        if "apps" in projects and not source_permitted(
-            projects["apps"][1].get("spec", {}).get("sourceRepos"), GITOPS_REPO
+        if project in projects and not source_permitted(
+            projects[project][1].get("spec", {}).get("sourceRepos"), GITOPS_REPO
         ):
-            error(path, f"ApplicationSet/{name}: repo {GITOPS_REPO} is not permitted by AppProject/apps")
+            error(path, f"ApplicationSet/{name}: repo {GITOPS_REPO} is not permitted by AppProject/{project}")
+        label = ((template.get("metadata") or {}).get("labels") or {}).get("spudossity.io/domain")
+        for d in dirs:
+            p = str(d.get("path", ""))
+            if d.get("exclude") or not p.startswith("workloads/"):
+                continue
+            parts = p.split("/")
+            if len(parts) < 2 or any(c in parts[1] for c in "*?[{"):
+                error(path, f"ApplicationSet/{name} directory {p!r} must name one explicit workloads/<app> "
+                            "overlay (no wildcard in the app segment)")
+                continue
+            app = parts[1]
+            listed.setdefault(app, []).append(name)
+            domain = domains.get(app)
+            if domain is None:
+                continue
+            if project != domain:
+                error(path, f"ApplicationSet/{name} lists {app} with project {project!r} but "
+                            f"workloads/{app}/domain.json says domain {domain!r}")
+            if label != domain:
+                error(path, f"ApplicationSet/{name} lists {app} with label spudossity.io/domain {label!r} but "
+                            f"workloads/{app}/domain.json says domain {domain!r}")
         if not generators or any("git" not in g for g in generators):
             error(path, f"ApplicationSet/{name} must use only git generators")
         for g in generators:
@@ -361,6 +428,14 @@ def check_appsets(appsets, projects, error):
         if not any(path_match(p, "workloads/_template/overlays/aks-eastus2-01/dev") for p in excluded):
             error(path, f"ApplicationSet/{name} must exclude workloads/_template")
 
+    if appsets:
+        for app in domains:
+            names = listed.get(app, [])
+            if len(names) != 1:
+                error("<manifests>", f"workloads/{app} overlay must be listed in exactly one domain "
+                                     f"ApplicationSet, found {len(names)}: {names}")
+
+    check_domain_projects(projects, domains, error)
     check_directory_generators(appsets, error)
 
 
