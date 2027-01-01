@@ -278,6 +278,11 @@ jobs:
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
           python scripts/check-gator.py "$RUNNER_TEMP/gator"
 
+      - name: Check synthesized Envoy proxy Pod against Gatekeeper with gator
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5
+          python scripts/check-gateway-proxy-gator.py "$RUNNER_TEMP/gator"
+
       - name: Check gator rejects policy-violating workloads
         run: |
           python -m pip install --quiet --disable-pip-version-check pyyaml==6.0.5

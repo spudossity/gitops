@@ -451,5 +451,171 @@ class GatewayTest(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
 
 
+
+    # Envoy Gateway v1.10.1 MergeEnvoyProxyConfigs (internal/gatewayapi/envoyproxy_merge.go):
+    # a nil mergeType means Replace, so a referenced EnvoyProxy discards the
+    # EnvoyGateway default envoyProxy spec instead of inheriting its image.
+    EG_DEFAULT_ENVOY_IMAGE = (
+        "docker.io/envoyproxy/envoy:distroless-v1.40.2"
+        "@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded"
+    )
+    ACR_PREFIX = "crspudossity.azurecr.io/"
+
+    def envoy_proxy_index(self, docs):
+        return {
+            (d["metadata"].get("namespace"), d["metadata"]["name"]): d
+            for d in docs if d.get("kind") == "EnvoyProxy"
+        }
+
+    def lookup_envoy_proxy(self, index, namespace, ref, owner):
+        if ref.get("group") != "gateway.envoyproxy.io" or ref.get("kind") != "EnvoyProxy":
+            raise AssertionError(f"{owner}: unsupported parametersRef {ref}")
+        ns = ref.get("namespace") or namespace
+        key = (ns, ref["name"])
+        if key not in index:
+            raise AssertionError(f"{owner}: parametersRef points at missing EnvoyProxy {ns}/{ref['name']}")
+        return index[key]
+
+    def merge_type(self, *proxies):
+        for ep in proxies:
+            if ep is not None and (ep.get("spec") or {}).get("mergeType"):
+                return ep["spec"]["mergeType"]
+        return "Replace"
+
+    def merge_specs(self, base, override, merge_type):
+        if override is None:
+            return copy.deepcopy(base)
+        if base is None or merge_type == "Replace":
+            return copy.deepcopy(override)
+        if merge_type not in ("StrategicMerge", "JSONMerge"):
+            raise AssertionError(f"unsupported mergeType {merge_type}")
+        merged = copy.deepcopy(base)
+        for key, value in override.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = self.merge_specs(merged[key], value, merge_type)
+            else:
+                merged[key] = copy.deepcopy(value)
+        return merged
+
+    def effective_envoy_proxy_spec(self, default_spec, gateway_class_proxy, gateway_proxy):
+        # Step 1: Gateway over GatewayClass. The Gateway proxy mergeType controls it.
+        if gateway_proxy is None:
+            step1 = copy.deepcopy(gateway_class_proxy["spec"]) if gateway_class_proxy else None
+        elif gateway_class_proxy is None:
+            step1 = copy.deepcopy(gateway_proxy["spec"])
+        else:
+            step1 = self.merge_specs(
+                gateway_class_proxy["spec"], gateway_proxy["spec"], self.merge_type(gateway_proxy)
+            )
+        # Step 2: step 1 over EnvoyGateway defaults. GatewayClass mergeType, else Gateway.
+        if step1 is None:
+            return copy.deepcopy(default_spec)
+        if default_spec is None:
+            return step1
+        return self.merge_specs(default_spec, step1, self.merge_type(gateway_class_proxy, gateway_proxy))
+
+    def resolved_proxy_image(self, spec):
+        container = (
+            (((spec or {}).get("provider") or {}).get("kubernetes") or {})
+            .get("envoyDeployment") or {}
+        ).get("container") or {}
+        if container.get("imageRepository"):
+            return container["imageRepository"]
+        if container.get("image"):
+            return container["image"]
+        return self.EG_DEFAULT_ENVOY_IMAGE
+
+    def default_envoy_proxy_spec(self, docs):
+        config = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "envoy-gateway-config")
+        eg = yaml.safe_load(config["data"]["envoy-gateway.yaml"])
+        return eg.get("envoyProxy"), eg
+
+    def effective_images_for_gateways(self, docs):
+        index = self.envoy_proxy_index(docs)
+        default_spec, eg = self.default_envoy_proxy_spec(docs)
+        classes = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "GatewayClass"}
+        results = []
+        for gw in [d for d in docs if d.get("kind") == "Gateway"]:
+            class_name = gw["spec"]["gatewayClassName"]
+            if class_name not in classes:
+                raise AssertionError(f"Gateway {gw['metadata']['name']} references missing GatewayClass {class_name}")
+            gc = classes[class_name]
+            gc_proxy = None
+            gc_ref = (gc.get("spec") or {}).get("parametersRef")
+            if gc_ref:
+                # GatewayClass parametersRef is cluster-scoped; namespace must be explicit.
+                if not gc_ref.get("namespace"):
+                    raise AssertionError(f"GatewayClass {class_name}: parametersRef has no namespace")
+                gc_proxy = self.lookup_envoy_proxy(index, gc_ref["namespace"], gc_ref, f"GatewayClass {class_name}")
+            gw_proxy = None
+            gw_ref = ((gw.get("spec") or {}).get("infrastructure") or {}).get("parametersRef")
+            if gw_ref:
+                gw_proxy = self.lookup_envoy_proxy(
+                    index, gw["metadata"].get("namespace"), gw_ref, f"Gateway {gw['metadata']['namespace']}/{gw['metadata']['name']}"
+                )
+            spec = self.effective_envoy_proxy_spec(default_spec, gc_proxy, gw_proxy)
+            results.append((gw["metadata"]["name"], self.resolved_proxy_image(spec), eg))
+        return results
+
+    def test_referenced_envoy_proxy_effective_image_is_acr_mirror(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        results = self.effective_images_for_gateways(docs)
+        self.assertTrue(results, "no Gateway rendered")
+        cfg = yaml.safe_load((ROOT / "mirror/images.yaml").read_text())
+        entry = next(e for e in cfg["images"] if e["target"] == "mirror/docker.io/envoyproxy/envoy:distroless-v1.40.2")
+        digest = entry["source"].split("@", 1)[1]
+        expected = f"{cfg['registry']}/{entry['target']}@{digest}"
+        for name, image, eg in results:
+            with self.subTest(gateway=name):
+                self.assertTrue(image.startswith(self.ACR_PREFIX), image)
+                self.assertEqual(image, expected)
+            shutdown = (((eg.get("provider") or {}).get("kubernetes") or {}).get("shutdownManager") or {}).get("image")
+            self.assertTrue(shutdown and shutdown.startswith(self.ACR_PREFIX), shutdown)
+
+        gateway = next(d for d in docs if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")
+        proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        service = proxy["spec"]["provider"]["kubernetes"]["envoyService"]
+        self.assertEqual(service["type"], "ClusterIP")
+        self.assertEqual(service["name"], "public-gateway")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-pip-name"], "pip-aks-infra-dev-ingress")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-load-balancer-resource-group"], "rg-infra-dev")
+        self.assertEqual(gateway["spec"]["infrastructure"]["parametersRef"]["name"], "gateway")
+
+    def assert_effective_image_rejected(self, docs):
+        try:
+            results = self.effective_images_for_gateways(docs)
+        except AssertionError:
+            return
+        bad = [image for _, image, _ in results if not image.startswith(self.ACR_PREFIX)]
+        self.assertTrue(bad, results)
+
+    def test_effective_envoy_proxy_image_mutations_fail(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+
+        missing_image = copy.deepcopy(docs)
+        proxy = next(d for d in missing_image if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        del proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]
+        self.assert_effective_image_rejected(missing_image)
+
+        docker_image = copy.deepcopy(docs)
+        proxy = next(d for d in docker_image if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"] = self.EG_DEFAULT_ENVOY_IMAGE
+        self.assert_effective_image_rejected(docker_image)
+
+        missing_ref = copy.deepcopy(docs)
+        gateway = next(d for d in missing_ref if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")
+        gateway["spec"]["infrastructure"]["parametersRef"]["name"] = "does-not-exist"
+        with self.assertRaises(AssertionError):
+            self.effective_images_for_gateways(missing_ref)
+
+        missing_class_ref = copy.deepcopy(docs)
+        gc = next(d for d in missing_class_ref if d["kind"] == "GatewayClass" and d["metadata"]["name"] == "eg")
+        gc["spec"]["parametersRef"] = {
+            "group": "gateway.envoyproxy.io", "kind": "EnvoyProxy", "name": "missing", "namespace": "gateway",
+        }
+        with self.assertRaises(AssertionError):
+            self.effective_images_for_gateways(missing_class_ref)
+
+
 if __name__ == "__main__":
     unittest.main()
