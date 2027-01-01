@@ -207,6 +207,28 @@ class CiliumGuard(unittest.TestCase):
         doc["extra"] = 1
         self.assertTrue(errors(doc))
 
+    def test_empty_specs_fails_even_with_valid_spec(self):
+        doc = cnp("spec", egress=[APISERVER])
+        doc["specs"] = []
+        self.assertTrue(any("non-empty" in e for e in errors(doc)), errors(doc))
+        self.assertTrue(errors({**cnp(egress=[APISERVER]), "specs": []}))
+
+    def test_bad_second_specs_entry_fails(self):
+        doc = cnp(egress=[APISERVER])
+        doc["specs"].append({"endpointSelector": {"matchLabels": {"app": "x"}}, "egress": [{"toEntities": ["world"]}]})
+        self.assertTrue(errors(doc))
+
+    def test_spec_and_specs_together_are_both_checked(self):
+        good = cnp("spec", egress=[APISERVER])
+        good["specs"] = cnp(egress=[APISERVER])["specs"]
+        self.assertEqual(errors(good), [])
+        bad = cnp("spec", egress=[{"toEntities": ["world"]}])
+        bad["specs"] = cnp(egress=[APISERVER])["specs"]
+        self.assertTrue(errors(bad))
+
+    def test_ingress_deny_fails(self):
+        self.assertTrue(errors(cnp(egress=[APISERVER], ingressDeny=[{"fromEntities": ["all"]}])))
+
     def test_cnp_without_egress_fails(self):
         self.assertTrue(errors(cnp()))
         self.assertTrue(errors(cnp(egress=[])))

@@ -298,6 +298,7 @@ def main():
 
     check_appsets(appsets, projects, error, root=ROOT)
     check_namespaces(ROOT, projects, error)
+    check_domain_boundaries(projects, error)
 
     print(f"checked {len(apps)} Application, {len(appsets)} ApplicationSet and {len(projects)} AppProject manifest(s)")
     return 1 if failed or not apps else 0
@@ -424,17 +425,27 @@ def check_namespaces(root, projects, error):
             error("clusters/*/dev/namespaces", f"workloads/{app} has a domain.json but no Namespace "
                                                f"<{app}>-<env> manifest")
 
-    quotas = load_quotas(root)
+    policies = load_policies(root)
     for path, doc in namespaces:
         ns = (doc.get("metadata") or {}).get("name", "")
-        if namespace_app(ns) in domains and ns not in quotas:
-            error(path, f"Namespace/{ns} has no ResourceQuota: add {ns}-quota.yaml with a ResourceQuota "
-                        "(metadata.namespace set) and list it in the directory's kustomization.yaml")
+        if namespace_app(ns) not in domains:
+            continue
+        for kind in ("ResourceQuota", "LimitRange"):
+            found = policies[kind].get(ns, [])
+            if not found:
+                error(path, f"Namespace/{ns} has no {kind}: add one with metadata.namespace set to "
+                            f"{ns}-quota.yaml and list that file in the directory's kustomization.yaml")
+            elif len(found) > 1:
+                error(path, f"Namespace/{ns} has {len(found)} {kind}s; exactly one is required")
+        for quota in policies["ResourceQuota"].get(ns, []):
+            if "requests.storage" in ((quota.get("spec") or {}).get("hard") or {}):
+                error(path, f"Namespace/{ns} ResourceQuota must not set requests.storage")
 
 
-def load_quotas(root):
-    """Namespaces that have a ResourceQuota in a file listed by the sibling kustomization.yaml."""
-    found = set()
+def load_policies(root):
+    """{kind: {namespace: [docs]}} for ResourceQuota and LimitRange in files listed by the sibling
+    kustomization.yaml."""
+    found = {"ResourceQuota": {}, "LimitRange": {}}
     for k in sorted(glob.glob(os.path.join(root, "clusters", "*", "dev", "namespaces", "kustomization.yaml"))):
         d = os.path.dirname(k)
         with open(k) as f:
@@ -445,9 +456,51 @@ def load_quotas(root):
                 continue
             with open(p) as f:
                 for doc in yaml.safe_load_all(f):
-                    if doc and doc.get("kind") == "ResourceQuota":
-                        found.add((doc.get("metadata") or {}).get("namespace"))
+                    if doc and doc.get("kind") in found:
+                        ns = (doc.get("metadata") or {}).get("namespace")
+                        found[doc["kind"]].setdefault(ns, []).append(doc)
     return found
+
+
+# Domain projects may not widen cluster-scoped access: agents gets none, domain-namespaces only Namespace.
+DOMAIN_CLUSTER_RESOURCES = {"agents": [], "domain-namespaces": [{"group": "", "kind": "Namespace"}]}
+GLOB_CHARS = "*?[!"
+
+
+def _kinds(whitelist):
+    """clusterResourceWhitelist as a set of (group, kind), so entry order does not matter."""
+    return {(e.get("group"), e.get("kind")) for e in whitelist or []}
+
+
+SYSTEM_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease"}
+
+
+def check_domain_boundaries(projects, error):
+    """Every AppProject except platform and default is a domain project: sourceRepos only the gitops repo,
+    destinations only the in-cluster server, no platform namespace, and a pinned clusterResourceWhitelist."""
+    platform_spec = projects.get("platform", ("", {}))[1].get("spec") or {}
+    platform_ns = {d.get("namespace") for d in platform_spec.get("destinations") or []} | SYSTEM_NAMESPACES
+    for name in sorted(set(projects) - {"platform", "default"}):
+        path, doc = projects[name]
+        spec = doc.get("spec") or {}
+        for repo in spec.get("sourceRepos") or []:
+            if repo != GITOPS_REPO:
+                error(path, f"AppProject/{name} sourceRepos may only list {GITOPS_REPO}, found {repo!r}")
+        for d in spec.get("destinations") or []:
+            if d.get("server") != IN_CLUSTER or d.get("name"):
+                error(path, f"AppProject/{name} destination {d} must use server {IN_CLUSTER}")
+            ns = d.get("namespace")
+            if isinstance(ns, str) and any(c in ns for c in GLOB_CHARS):
+                error(path, f"AppProject/{name} destination namespace {ns!r} must not contain a glob "
+                            f"character ({GLOB_CHARS})")
+            if ns in platform_ns:
+                error(path, f"AppProject/{name} destination namespace {ns!r} is a platform namespace")
+        pinned = DOMAIN_CLUSTER_RESOURCES.get(name)
+        if pinned is None:
+            error(path, f"AppProject/{name} is not pinned: add it to DOMAIN_CLUSTER_RESOURCES in "
+                        f"scripts/validate-applications.py with its allowed clusterResourceWhitelist")
+        elif _kinds(spec.get("clusterResourceWhitelist")) != _kinds(pinned):
+            error(path, f"AppProject/{name} clusterResourceWhitelist must be {pinned}")
 
 
 def check_domain_projects(projects, domains, error):
