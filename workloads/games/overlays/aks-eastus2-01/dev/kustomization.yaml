@@ -14,4 +14,4 @@ replicas:
     count: 1
 images:
   - name: crspudossity.azurecr.io/apps/games
-    newTag: 0.2.1
+    newTag: 0.2.2
