@@ -140,7 +140,7 @@ def allowed_peer(peer, direction, rule):
 def selector_matches(sel, labels):
     if not sel:
         return True
-    if not is_map(sel):
+    if not is_map(sel) or not set(sel) <= {"matchLabels", "matchExpressions"}:
         return False
     for k, v in (sel.get("matchLabels") or {}).items():
         if labels.get(k) != v:
@@ -169,9 +169,55 @@ def effective_policy_types(np):
     return ["Ingress"] + (["Egress"] if spec.get("egress") is not None else [])
 
 
+CNP_PORTS = [{"ports": [{"port": "443", "protocol": "TCP"}]}]
+
+
+def check_cilium(rel, doc):
+    """Errors for a Cilium policy. Only egress toEntities [kube-apiserver] on TCP 443 is allowed."""
+    kind, name = doc.get("kind"), (doc.get("metadata") or {}).get("name")
+    if kind == "CiliumClusterwideNetworkPolicy":
+        return [f"{rel}: CiliumClusterwideNetworkPolicy {name} is not allowed in workloads"]
+    label = f"{rel}: CiliumNetworkPolicy {name}"
+    if not set(doc) <= {"apiVersion", "kind", "metadata", "spec", "specs"}:
+        return [f"{label}: unknown top-level field"]
+    rules = []
+    if "spec" in doc:
+        rules.append(doc["spec"])
+    if "specs" in doc:
+        if not isinstance(doc["specs"], list):
+            return [f"{label}: specs must be a list"]
+        rules += doc["specs"]
+    if not rules:
+        return [f"{label}: has no spec"]
+    errors = []
+    for spec in rules:
+        if not is_map(spec) or not set(spec) <= {"endpointSelector", "egress"}:
+            errors.append(f"{label}: spec has ingress or unknown fields")
+            continue
+        sel = spec.get("endpointSelector")
+        if not (is_map(sel) and sel and set(sel) <= {"matchLabels", "matchExpressions"}):
+            errors.append(f"{label}: endpointSelector is missing, empty or has unknown fields")
+        egress = spec.get("egress")
+        if not isinstance(egress, list) or not egress:
+            errors.append(f"{label}: egress is missing or empty")
+            continue
+        for rule in egress:
+            if not (
+                is_map(rule)
+                and set(rule) == {"toEntities", "toPorts"}
+                and rule["toEntities"] == ["kube-apiserver"]
+                and rule["toPorts"] == CNP_PORTS
+            ):
+                errors.append(f"{label}: egress rule is not toEntities [kube-apiserver] on TCP 443: {rule}")
+    return errors
+
+
 def check_network_policies(rel, docs):
     """Return a list of error strings for the expanded docs of one overlay."""
     errors = []
+    for d in docs:
+        if d.get("kind") in ("CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy"):
+            errors += check_cilium(rel, d)
     pods = [d for d in docs if d.get("kind") == "Pod"]
     nps = [d for d in docs if d.get("kind") == "NetworkPolicy"]
     for np in nps:
