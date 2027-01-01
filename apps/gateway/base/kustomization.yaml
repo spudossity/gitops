@@ -10,3 +10,15 @@ images:
     newTag: v1.10.1
 patches:
   - path: patches/config-images.yaml
+  - path: patches/certgen-prerequisites.yaml
+    target:
+      kind: ServiceAccount|Role|RoleBinding|ClusterRole|ClusterRoleBinding
+      name: "envoy-gateway-gateway-helm-certgen(:envoy-gateway-system)?"
+  - path: patches/certgen-prerequisites.yaml
+    target:
+      kind: MutatingWebhookConfiguration
+      name: envoy-gateway-topology-injector.envoy-gateway-system
+  - path: patches/certgen-job.yaml
+    target:
+      kind: Job
+      name: envoy-gateway-gateway-helm-certgen
