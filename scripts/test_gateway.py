@@ -247,7 +247,6 @@ class GatewayTest(unittest.TestCase):
             {"apiGroups": ["apps"], "resources": ["deployments", "daemonsets"], "verbs": manage},
             {"apiGroups": ["autoscaling"], "resources": ["horizontalpodautoscalers"], "verbs": manage},
             {"apiGroups": ["policy"], "resources": ["poddisruptionbudgets"], "verbs": manage},
-            {"apiGroups": ["certificates.k8s.io"], "resources": ["clustertrustbundles"], "verbs": ["list", "get", "watch"]},
         ]
         subject = [{"kind": "ServiceAccount", "name": "envoy-gateway", "namespace": "envoy-gateway-system"}]
 
