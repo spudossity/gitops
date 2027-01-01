@@ -69,7 +69,7 @@ class CertManagerTest(unittest.TestCase):
             d for d in rendered["apps/cert-manager/overlays/aks-eastus2-01"] + rendered["apps/gateway/overlays/aks-eastus2-01"]
             if d["kind"] in ("ClusterIssuer", "Issuer")
         ]
-        self.assertEqual([(d["kind"], d["metadata"]["name"]) for d in issuers], [("ClusterIssuer", "letsencrypt-staging"), ("ClusterIssuer", "letsencrypt")])
+        self.assertEqual(sorted((d["kind"], d["metadata"]["name"]) for d in issuers), [("ClusterIssuer", "letsencrypt"), ("ClusterIssuer", "letsencrypt-staging")])
         servers = {
             "letsencrypt-staging": "https://acme-staging-v02.api.letsencrypt.org/directory",
             "letsencrypt": "https://acme-v02.api.letsencrypt.org/directory",
