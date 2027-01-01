@@ -1,0 +1,53 @@
+# Domain project for the games domain: explicit workload namespace only, no cluster-scoped resources.
+# ResourceQuota and LimitRange are blacklisted: quota ownership lives in AppProject/domain-namespaces.
+# No '!' negations or '*' wildcards in sourceRepos or destinations.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: games
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Workloads of the games domain from the spudossity gitops repository.
+  sourceRepos:
+    - https://github.com/spudossity/gitops.git
+  destinations:
+    - namespace: games-dev
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: argoproj.io
+      kind: '*'
+    - group: ''
+      kind: ResourceQuota
+    - group: ''
+      kind: LimitRange
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+    - group: gateway.networking.k8s.io
+      kind: GRPCRoute
+    - group: gateway.networking.k8s.io
+      kind: TLSRoute
+    - group: gateway.networking.k8s.io
+      kind: TCPRoute
+    - group: gateway.networking.k8s.io
+      kind: UDPRoute
+    - group: gateway.networking.k8s.io
+      kind: ReferenceGrant
+    - group: gateway.networking.k8s.io
+      kind: BackendTLSPolicy
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+    - group: gateway.envoyproxy.io
+      kind: '*'
+    - group: cert-manager.io
+      kind: Certificate
+    - group: cert-manager.io
+      kind: Issuer
+    - group: cert-manager.io
+      kind: CertificateRequest
+    - group: acme.cert-manager.io
+      kind: '*'

@@ -69,5 +69,37 @@ class ProjectsTest(unittest.TestCase):
                 self.assertFalse(namespaced_permitted(spec, group, kind))
 
 
+    def test_games_project_permissions(self):
+        spec = yaml.safe_load((PROJECTS / "games.yaml").read_text())["spec"]
+        self.assertEqual(spec["sourceRepos"], ["https://github.com/spudossity/gitops.git"])
+        self.assertEqual(spec["destinations"], [{"namespace": "games-dev", "server": "https://kubernetes.default.svc"}])
+        self.assertEqual(spec["clusterResourceWhitelist"], [])
+        self.assertTrue(namespaced_permitted(spec, "gateway.networking.k8s.io", "HTTPRoute"))
+        self.assertTrue(namespaced_permitted(spec, "", "Service"))
+        for group, kind in (
+            ("gateway.networking.k8s.io", "Gateway"),
+            ("gateway.envoyproxy.io", "SecurityPolicy"),
+            ("", "ResourceQuota"),
+            ("", "LimitRange"),
+            ("argoproj.io", "Application"),
+            ("cert-manager.io", "Certificate"),
+            ("cert-manager.io", "Issuer"),
+            ("cert-manager.io", "CertificateRequest"),
+            ("acme.cert-manager.io", "Order"),
+            ("acme.cert-manager.io", "Challenge"),
+        ):
+            with self.subTest(group=group, kind=kind):
+                self.assertFalse(namespaced_permitted(spec, group, kind))
+
+    def test_games_blacklist_covers_agents_blacklist(self):
+        agents = yaml.safe_load((PROJECTS / "agents.yaml").read_text())["spec"]["namespaceResourceBlacklist"]
+        games = yaml.safe_load((PROJECTS / "games.yaml").read_text())["spec"]["namespaceResourceBlacklist"]
+        self.assertEqual(games, agents)
+
+    def test_domain_namespaces_lists_games_dev(self):
+        spec = yaml.safe_load((PROJECTS / "domain-namespaces.yaml").read_text())["spec"]
+        self.assertIn("games-dev", [d["namespace"] for d in spec["destinations"]])
+
+
 if __name__ == "__main__":
     unittest.main()

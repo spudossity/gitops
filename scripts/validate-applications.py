@@ -463,7 +463,7 @@ def load_policies(root):
 
 
 # Domain projects may not widen cluster-scoped access: agents gets none, domain-namespaces only Namespace.
-DOMAIN_CLUSTER_RESOURCES = {"agents": [], "domain-namespaces": [{"group": "", "kind": "Namespace"}]}
+DOMAIN_CLUSTER_RESOURCES = {"agents": [], "games": [], "domain-namespaces": [{"group": "", "kind": "Namespace"}]}
 GLOB_CHARS = "*?[!"
 
 

@@ -20,6 +20,8 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: dependency-steward-dev
       server: https://kubernetes.default.svc
+    - namespace: games-dev
+      server: https://kubernetes.default.svc
     - namespace: mcp-gateway-dev
       server: https://kubernetes.default.svc
     - namespace: orchestrator-dev
