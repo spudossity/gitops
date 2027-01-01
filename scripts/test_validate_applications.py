@@ -294,8 +294,8 @@ class NamespaceChecks(unittest.TestCase):
         self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
 
 
-class OmittedDestinationNamespace(unittest.TestCase):
-    """Application/dev-namespaces omits destination.namespace; rendered resources must stay in permitted namespaces."""
+class DomainNamespacesApp(unittest.TestCase):
+    """Application/dev-namespaces: rendered resources must set metadata.namespace within permitted namespaces."""
 
     def setUp(self):
         self.app = load(os.path.join(ROOT, "clusters/aks-eastus2-01/dev/apps/namespaces.yaml"))
@@ -317,27 +317,25 @@ class OmittedDestinationNamespace(unittest.TestCase):
         )
         return errors
 
-    def test_omitted_destination_namespace_permitted_resources_pass(self):
-        self.assertNotIn("namespace", self.app["spec"]["destination"])
-        self.assertTrue(va.destination_permitted(
-            self.project["spec"]["destinations"], va.IN_CLUSTER, "", ""))
+    def test_domain_namespaces_app_resources_in_permitted_namespaces_pass(self):
+        self.assertEqual(self.app["spec"]["destination"]["namespace"], "agent-registry-dev")
         docs = [self.resource("Namespace", name="specialist-dev"),
                 self.resource("ResourceQuota", "specialist-dev"),
                 self.resource("LimitRange", "orchestrator-dev")]
         self.assertEqual(self.check(docs), [])
 
-    def test_omitted_destination_namespace_nonpermitted_resource_fails(self):
+    def test_domain_namespaces_app_resource_in_nonpermitted_namespace_fails(self):
         docs = [self.resource("ResourceQuota", "specialist-dev"),
                 self.resource("ResourceQuota", "kube-system")]
         errors = self.check(docs)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("kube-system", errors[0])
 
-    def test_omitted_namespace_resource_without_metadata_namespace_fails(self):
+    def test_domain_namespaces_app_resource_without_namespace_fails(self):
         errors = self.check([self.resource("LimitRange")])
         self.assertTrue(any("must set metadata.namespace" in e for e in errors), errors)
 
-    def test_omitted_namespace_other_kind_fails(self):
+    def test_domain_namespaces_app_other_kind_fails(self):
         errors = self.check([self.resource("ConfigMap", "specialist-dev")])
         self.assertTrue(any("ConfigMap" in e and "not allowed" in e for e in errors), errors)
 
@@ -349,18 +347,15 @@ class OmittedDestinationNamespace(unittest.TestCase):
                                      "x", lambda p, m: errors.append(m), render=boom)
         self.assertTrue(any("bad kustomization" in e for e in errors), errors)
 
-    def test_omitted_namespace_rejected_with_wildcard_destination(self):
-        dests = [{"server": va.IN_CLUSTER, "namespace": "a-dev"}, {"server": va.IN_CLUSTER, "namespace": "*"}]
+    def test_omitted_destination_namespace_fails(self):
+        dests = self.project["spec"]["destinations"]
         self.assertFalse(va.destination_permitted(dests, va.IN_CLUSTER, "", ""))
-
-    def test_omitted_namespace_rejected_with_negation_and_no_destinations(self):
-        self.assertFalse(va.destination_permitted([{"server": va.IN_CLUSTER, "namespace": "!a-dev"}],
-                                                  va.IN_CLUSTER, "", ""))
         self.assertFalse(va.destination_permitted([], va.IN_CLUSTER, "", ""))
-
-    def test_omitted_namespace_rejected_for_other_cluster(self):
+        self.assertTrue(va.destination_permitted(dests, va.IN_CLUSTER, "", "agent-registry-dev"))
+        app = copy.deepcopy(self.app)
+        del app["spec"]["destination"]["namespace"]
         self.assertFalse(va.destination_permitted(
-            self.project["spec"]["destinations"], "https://other-cluster.example.com", "", ""))
+            dests, app["spec"]["destination"]["server"], "", app["spec"]["destination"].get("namespace", "")))
 
     @unittest.skipUnless(shutil.which("kubectl"), "kubectl not installed")
     def test_repo_namespaces_dir_renders_and_passes(self):

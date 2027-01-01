@@ -1,7 +1,6 @@
 # Workload Namespaces, created ahead of the workloads themselves (project apps cannot create namespaces).
 # Pruning is disabled so removing an app never deletes its namespace.
-# Also owns each namespace's ResourceQuota and LimitRange. destination.namespace is omitted because every
-# namespaced resource sets metadata.namespace (scripts/validate-applications.py checks the rendered output).
+# Also owns each namespace's ResourceQuota and LimitRange.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -17,6 +16,9 @@ spec:
     path: clusters/aks-eastus2-01/dev/namespaces
   destination:
     server: https://kubernetes.default.svc
+    # Only an Argo anchor: Argo CD rejects an empty destination.namespace. Every resource sets its own
+    # metadata.namespace (scripts/validate-applications.py checks the rendered output).
+    namespace: agent-registry-dev
   syncPolicy:
     automated:
       prune: false

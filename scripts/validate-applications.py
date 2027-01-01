@@ -183,24 +183,9 @@ def source_permitted(patterns, repo):
     return any_matched
 
 
-def omitted_namespace_permitted(destinations, server, name):
-    """An omitted destination.namespace is safe only when the project has at least one destination and
-    every destination names an explicit namespace (no '*', '?' or '!') on the Application's cluster."""
-    if not destinations:
-        return False
-    for d in destinations:
-        d_name, d_server, d_ns = d.get("name", ""), d.get("server", ""), d.get("namespace", "")
-        if not d_ns or any(c in d_ns for c in "*?!"):
-            return False
-        on_cluster = (bool(server) and pattern_match(d_server, server)) or (bool(name) and pattern_match(d_name, name))
-        if not on_cluster or d_server.startswith("!") or d_name.startswith("!"):
-            return False
-    return True
-
-
 def destination_permitted(destinations, server, name, namespace):
-    if namespace == "":
-        return omitted_namespace_permitted(destinations, server, name)
+    # Mirrors argo-cd util/argo/argo.go IsDestinationPermitted: an empty namespace is matched like any other
+    # value, so only a '*' pattern permits it.
     any_matched = False
     for d in destinations or []:
         d_name, d_server, d_ns = d.get("name", ""), d.get("server", ""), d.get("namespace", "")
@@ -343,7 +328,7 @@ def main():
         if not destination_permitted(pspec.get("destinations"), dest.get("server", ""), dest.get("name", ""), ns):
             error(path, f"Application/{name}: destination {dest.get('server') or dest.get('name')} namespace {ns} "
                         f"is not permitted by AppProject/{project}")
-        elif ns == "":
+        elif project == "domain-namespaces":
             for src in sources:
                 if normalize(src.get("repoURL", "")) == normalize(GITOPS_REPO) and src.get("path"):
                     check_rendered_namespaces(path, name, project, pspec, dest, src["path"], error)
@@ -366,8 +351,9 @@ NAMESPACED_OK = ("ResourceQuota", "LimitRange")
 
 
 def check_rendered_namespaces(path, name, project, pspec, dest, source_path, error, render=kustomize_render, root=None):
-    """Application omits destination.namespace, so every rendered namespaced resource must set
-    metadata.namespace to a namespace the AppProject permits. Only Namespace may be cluster-scoped."""
+    """Application in project domain-namespaces: destination.namespace is only an Argo anchor, so every rendered
+    namespaced resource must set metadata.namespace to a namespace the AppProject permits. Only Namespace may be
+    cluster-scoped."""
     try:
         docs = render(os.path.join(root or ROOT, source_path))
     except (subprocess.CalledProcessError, OSError, yaml.YAMLError) as e:
@@ -381,13 +367,12 @@ def check_rendered_namespaces(path, name, project, pspec, dest, source_path, err
         if kind in CLUSTER_SCOPED_OK:
             continue
         if kind not in NAMESPACED_OK:
-            error(path, f"Application/{name} omits destination.namespace, so {label} in {source_path} "
+            error(path, f"Application/{name}: {label} in {source_path} "
                         f"is not allowed (only {', '.join(CLUSTER_SCOPED_OK + NAMESPACED_OK)})")
             continue
         ns = meta.get("namespace")
         if not ns:
-            error(path, f"Application/{name} omits destination.namespace, so {label} in {source_path} "
-                        "must set metadata.namespace")
+            error(path, f"Application/{name}: {label} in {source_path} must set metadata.namespace")
         elif not destination_permitted(pspec.get("destinations"), dest.get("server", ""), dest.get("name", ""), ns):
             error(path, f"Application/{name}: {label} in {source_path} has namespace {ns}, which is not "
                         f"permitted by AppProject/{project}")
