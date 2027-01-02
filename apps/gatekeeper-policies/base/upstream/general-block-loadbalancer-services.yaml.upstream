@@ -22,8 +22,16 @@ spec:
         violation[{"msg": msg}] {
           input.review.kind.kind == "Service"
           input.review.object.spec.type == "LoadBalancer"
-          not allowed_public_gateway
+          not allowed_pinned_gateway
           msg := "User is not allowed to create service of type LoadBalancer"
+        }
+
+        allowed_pinned_gateway {
+          allowed_public_gateway
+        }
+
+        allowed_pinned_gateway {
+          allowed_agents_gateway
         }
 
         allowed_public_gateway {
@@ -31,13 +39,21 @@ spec:
           input.review.object.metadata.name == "public-gateway"
           input.review.object.metadata.labels["spudossity.io/ingress-entrypoint"] == "true"
           input.review.object.metadata.annotations["service.beta.kubernetes.io/azure-pip-name"] == "pip-aks-infra-dev-ingress"
-          load_balancer_ip_ok
+          public_load_balancer_ip_ok
         }
 
-        load_balancer_ip_ok {
+        allowed_agents_gateway {
+          input.review.object.metadata.namespace == "gateway"
+          input.review.object.metadata.name == "agents-gateway"
+          input.review.object.metadata.labels["spudossity.io/ingress-entrypoint"] == "true"
+          input.review.object.metadata.annotations["service.beta.kubernetes.io/azure-pip-name"] == "pip-aks-infra-dev-agents"
           not input.review.object.spec.loadBalancerIP
         }
 
-        load_balancer_ip_ok {
+        public_load_balancer_ip_ok {
+          not input.review.object.spec.loadBalancerIP
+        }
+
+        public_load_balancer_ip_ok {
           input.review.object.spec.loadBalancerIP == "172.206.33.34"
         }

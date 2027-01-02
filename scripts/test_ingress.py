@@ -370,3 +370,47 @@ class MissingKustomizationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentsIngressTests(unittest.TestCase):
+    def rendered(self):
+        return cg.expand(cg.render(str(ROOT / "apps/gateway/overlays/aks-eastus2-01")), "gateway")
+
+    def test_agents_gateway_pin_passes_and_swapped_pip_fails(self):
+        ok = {"kind": "Service", "metadata": {"name": "agents-gateway", "namespace": "gateway", "labels": {"spudossity.io/ingress-entrypoint": "true"}, "annotations": {"service.beta.kubernetes.io/azure-pip-name": "pip-aks-infra-dev-agents"}}, "spec": {"type": "LoadBalancer"}}
+        self.assertEqual(cg.check_services([ok], "gateway"), [])
+        swapped = copy.deepcopy(ok)
+        swapped["metadata"]["annotations"]["service.beta.kubernetes.io/azure-pip-name"] = "pip-aks-infra-dev-ingress"
+        self.assertTrue(cg.check_services([swapped], "gateway"))
+        third = copy.deepcopy(ok)
+        third["metadata"]["name"] = "other-gateway"
+        self.assertTrue(cg.check_services([third], "gateway"))
+
+    def test_agents_headers_missing_chat_id_fails(self):
+        docs = self.rendered()
+        rel = "apps/gateway/overlays/aks-eastus2-01"
+        self.assertEqual(cg.check_agents_headers(docs, rel), [])
+        mutated = copy.deepcopy(docs)
+        policy = next(d for d in mutated if d.get("kind") == "ClientTrafficPolicy" and d["metadata"]["name"] == "agents-headers")
+        policy["spec"]["earlyRequestHeaders"]["remove"] = [h for h in policy["spec"]["earlyRequestHeaders"]["remove"] if h != "X-OpenWebUI-Chat-Id"]
+        self.assertTrue(cg.check_agents_headers(mutated, rel))
+
+    def test_agents_chat_route_root_path_allowed(self):
+        route = {
+            "kind": "HTTPRoute",
+            "metadata": {"name": "agents-chat", "namespace": "agents-chat-dev", "labels": {"spudossity.io/expose": "true"}},
+            "spec": {
+                "parentRefs": [{"name": "agents", "namespace": "gateway", "sectionName": "https"}],
+                "rules": [{
+                    "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
+                    "filters": [{"type": "ResponseHeaderModifier", "responseHeaderModifier": {"set": [
+                        {"name": "X-Content-Type-Options", "value": "nosniff"},
+                        {"name": "X-Frame-Options", "value": "DENY"},
+                        {"name": "Referrer-Policy", "value": "no-referrer"},
+                    ]}}],
+                    "backendRefs": [{"name": "open-webui", "port": 8080}],
+                }],
+            },
+        }
+        docs = [{"kind": "NetworkPolicy", "metadata": {"name": "allow-gateway", "namespace": "agents-chat-dev"}, "spec": {"ingress": [{"from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "gateway"}}}]}]}}]
+        self.assertEqual(cg.check_httproute(route, "agents-chat", docs, "workloads/agents-chat"), [])

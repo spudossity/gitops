@@ -69,10 +69,11 @@ class CertManagerTest(unittest.TestCase):
             d for d in rendered["apps/cert-manager/overlays/aks-eastus2-01"] + rendered["apps/gateway/overlays/aks-eastus2-01"]
             if d["kind"] in ("ClusterIssuer", "Issuer")
         ]
-        self.assertEqual(sorted((d["kind"], d["metadata"]["name"]) for d in issuers), [("ClusterIssuer", "letsencrypt"), ("ClusterIssuer", "letsencrypt-staging")])
+        self.assertEqual(sorted((d["kind"], d["metadata"]["name"]) for d in issuers), [("ClusterIssuer", "letsencrypt"), ("ClusterIssuer", "letsencrypt-agents"), ("ClusterIssuer", "letsencrypt-staging")])
         servers = {
             "letsencrypt-staging": "https://acme-staging-v02.api.letsencrypt.org/directory",
             "letsencrypt": "https://acme-v02.api.letsencrypt.org/directory",
+            "letsencrypt-agents": "https://acme-v02.api.letsencrypt.org/directory",
         }
         secrets = set()
         for issuer in issuers:
@@ -80,14 +81,15 @@ class CertManagerTest(unittest.TestCase):
             self.assertEqual(acme["server"], servers[issuer["metadata"]["name"]])
             # HTTP-01 solver Services default to NodePort, which Gatekeeper
             # (block-nodeport-externalips) denies; require ClusterIP explicitly.
+            parent = "agents" if issuer["metadata"]["name"] == "letsencrypt-agents" else "public"
             self.assertEqual(acme["solvers"], [{"http01": {"gatewayHTTPRoute": {
                 "serviceType": "ClusterIP",
                 "parentRefs": [
-                    {"name": "public", "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
+                    {"name": parent, "namespace": "gateway", "kind": "Gateway", "sectionName": "http"}
                 ],
             }}}])
             secrets.add(acme["privateKeySecretRef"]["name"])
-        self.assertEqual(len(secrets), 2)
+        self.assertEqual(len(secrets), 3)
         platform = load("clusters/aks-eastus2-01/platform/projects/platform.yaml")["spec"]
         self.assertIn({"group": "cert-manager.io", "kind": "ClusterIssuer"}, platform["clusterResourceWhitelist"])
 
@@ -110,8 +112,8 @@ class CertManagerTest(unittest.TestCase):
         cert_manager = render("apps/cert-manager/overlays/aks-eastus2-01")
         self.assertEqual([d for d in gateway if d["kind"] == "Certificate"], [])
         certificates = [d for d in cert_manager if d["kind"] == "Certificate"]
-        self.assertEqual(len(certificates), 1)
-        cert = certificates[0]
+        self.assertEqual(sorted(d["metadata"]["name"] for d in certificates), ["agents-tls", "public-tls"])
+        cert = next(d for d in certificates if d["metadata"]["name"] == "public-tls")
         self.assertEqual(cert["metadata"]["name"], "public-tls")
         self.assertEqual(cert["metadata"].get("namespace"), "gateway")
         self.assertEqual(cert["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave"), "2")

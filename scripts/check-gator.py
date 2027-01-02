@@ -270,13 +270,14 @@ def _meta(doc):
 
 def is_platform_redirect(route):
     meta = _meta(route)
-    return meta.get("namespace") == "gateway" and meta.get("name") == "https-redirect"
+    return meta.get("namespace") == "gateway" and meta.get("name") in ("https-redirect", "agents-https-redirect")
 
 
 def redirect_errors(route):
     errors = []
     refs = (route.get("spec") or {}).get("parentRefs") or []
-    if not any(r.get("sectionName") == "http" and r.get("name") == "public" for r in refs):
+    parent = "agents" if _meta(route).get("name") == "agents-https-redirect" else "public"
+    if not any(r.get("sectionName") == "http" and r.get("name") == parent for r in refs):
         errors.append("platform redirect route is not attached to listener http")
     rules = (route.get("spec") or {}).get("rules") or []
     ok = False
@@ -361,9 +362,10 @@ def check_httproute(route, app, docs, rel):
     if not app:
         errors.append(f"{where}: not in a workloads/<app> overlay")
     refs = (route.get("spec") or {}).get("parentRefs")
-    expected = [{"name": "public", "namespace": "gateway", "sectionName": "https"}]
+    agents_chat = _meta(route).get("namespace") == "agents-chat-dev" and name == "agents-chat"
+    expected = [{"name": "agents" if agents_chat else "public", "namespace": "gateway", "sectionName": "https"}]
     if refs != expected:
-        errors.append(f"{where}: parentRefs must be gateway/public listener https")
+        errors.append(f"{where}: parentRefs must be gateway/{'agents' if agents_chat else 'public'} listener https")
     if (route.get("spec") or {}).get("hostnames"):
         errors.append(f"{where}: spec.hostnames must not be set")
     headers = header_values(route)
@@ -384,12 +386,14 @@ def check_httproute(route, app, docs, rel):
             ptype, value = path.get("type"), path.get("value")
             if ptype == "RegularExpression":
                 errors.append(f"{where}: RegularExpression path is not allowed")
+            elif agents_chat and ((ptype == "PathPrefix" and value == "/") or (ptype == "Exact" and value == "/logout")):
+                continue
             elif ptype != "PathPrefix" or not app or (
                     value not in (f"/{app}", f"/{app}/") if games else value != f"/{app}"):
                 errors.append(f"{where}: path must be PathPrefix /{app}" + ("/" if games else ""))
-        if games:
+        if games or agents_chat:
             if any(f.get("type") == "URLRewrite" for f in rule.get("filters") or []):
-                errors.append(f"{where}: games route must not use URLRewrite")
+                errors.append(f"{where}: route must not use URLRewrite")
         elif not has_prefix_rewrite(rule):
             errors.append(f"{where}: missing URLRewrite ReplacePrefixMatch /")
     if app and not app_has_gateway_ingress(docs):
@@ -433,18 +437,90 @@ def proxy_egress_allows(policy, namespace, port):
     return False
 
 
-def check_proxy_egress_for_routes(egress, routes):
+def check_proxy_egress_for_routes(egress, routes, agents_egress=None):
     errors = []
     for route, rel in routes:
         if is_platform_redirect(route):
             continue
         name = _meta(route).get("name")
+        refs = (route.get("spec") or {}).get("parentRefs") or []
+        policy = agents_egress if any(r.get("name") == "agents" for r in refs) else egress
         for namespace, backend, port in route_backends(route):
-            if not proxy_egress_allows(egress, namespace, port):
+            if not proxy_egress_allows(policy, namespace, port):
                 errors.append(
                     f"{rel}: HTTPRoute {name} backend {namespace}/{backend} port {port} "
                     "has no matching gateway/envoy-egress rule"
                 )
+    return errors
+
+
+
+AGENTS_STRIPPED_HEADERS = [
+    "X-Auth-Request-Email",
+    "X-Auth-Request-User",
+    "X-Auth-Request-Preferred-Username",
+    "X-Forwarded-User",
+    "X-Forwarded-Email",
+    "X-Forwarded-Preferred-Username",
+    "X-OpenWebUI-User-Email",
+    "X-OpenWebUI-User-Name",
+    "X-OpenWebUI-User-Id",
+    "X-OpenWebUI-User-Role",
+    "X-OpenWebUI-User-Groups",
+    "X-OpenWebUI-Chat-Id",
+]
+
+
+def check_agents_headers(docs, rel):
+    if not rel.startswith("apps/gateway/"):
+        return []
+    policies = [
+        d for d in docs
+        if d.get("kind") == "ClientTrafficPolicy"
+        and _meta(d).get("name") == "agents-headers"
+        and _meta(d).get("namespace") == "gateway"
+    ]
+    if not policies:
+        return [f"{rel}: ClientTrafficPolicy/agents-headers is missing"]
+    errors = []
+    for policy in policies:
+        spec = policy.get("spec") or {}
+        removed = ((spec.get("earlyRequestHeaders") or {}).get("remove") or [])
+        if removed != AGENTS_STRIPPED_HEADERS:
+            errors.append(f"{rel}: ClientTrafficPolicy/agents-headers must remove the 12 identity headers")
+        headers = ((spec.get("headers") or {}).get("lateResponseHeaders") or {})
+        values = {}
+        for item in (headers.get("set") or []) + (headers.get("add") or []):
+            if isinstance(item, dict):
+                values[item.get("name")] = item.get("value")
+        if values.get("Strict-Transport-Security") != HSTS:
+            errors.append(f"{rel}: ClientTrafficPolicy/agents-headers missing HSTS")
+        refs = spec.get("targetRefs") or []
+        if refs != [{"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "agents"}]:
+            errors.append(f"{rel}: ClientTrafficPolicy/agents-headers must target Gateway agents")
+    return errors
+
+
+def check_agents_proxy_egress(docs, rel):
+    if not rel.startswith("apps/gateway/"):
+        return []
+    policy = next(
+        (
+            d for d in docs
+            if d.get("kind") == "NetworkPolicy"
+            and _meta(d).get("namespace") == "gateway"
+            and _meta(d).get("name") == "agents-proxy-egress"
+        ),
+        None,
+    )
+    if not policy:
+        return [f"{rel}: NetworkPolicy gateway/agents-proxy-egress is missing"]
+    selector = ((policy.get("spec") or {}).get("podSelector") or {}).get("matchLabels") or {}
+    errors = []
+    if selector.get("gateway.networking.k8s.io/gateway-name") != "agents":
+        errors.append(f"{rel}: agents-proxy-egress must select the agents gateway proxy")
+    if not proxy_egress_allows(policy, "agents-chat-dev", 8080):
+        errors.append(f"{rel}: agents-proxy-egress must allow agents-chat-dev TCP 8080")
     return errors
 
 
@@ -507,6 +583,24 @@ def check_internet_ingress(docs, rel):
     return errors
 
 
+PINNED_LOAD_BALANCERS = {
+    "public-gateway": ("pip-aks-infra-dev-ingress", (None, "172.206.33.34")),
+    "agents-gateway": ("pip-aks-infra-dev-agents", (None,)),
+}
+
+
+def pinned_load_balancer(ns, name, labels, annotations, spec):
+    expected = PINNED_LOAD_BALANCERS.get(name)
+    if not expected or ns != "gateway":
+        return False
+    pip, ips = expected
+    return (
+        labels.get("spudossity.io/ingress-entrypoint") == "true"
+        and annotations.get("service.beta.kubernetes.io/azure-pip-name") == pip
+        and spec.get("loadBalancerIP") in ips
+    )
+
+
 def check_services(docs, rel):
     errors = []
     for d in docs:
@@ -521,25 +615,23 @@ def check_services(docs, rel):
             if spec.get("type") == "LoadBalancer":
                 labels = meta.get("labels") or {}
                 annotations = meta.get("annotations") or {}
-                pinned = (
-                    ns == "gateway"
-                    and name == "public-gateway"
-                    and labels.get("spudossity.io/ingress-entrypoint") == "true"
-                    and annotations.get("service.beta.kubernetes.io/azure-pip-name") == "pip-aks-infra-dev-ingress"
-                    and spec.get("loadBalancerIP") in (None, "172.206.33.34")
-                )
-                if not pinned:
-                    errors.append(f"{rel}: LoadBalancer Service {ns}/{name} is not the pinned gateway/public-gateway")
+                if not pinned_load_balancer(ns, name, labels, annotations, spec):
+                    errors.append(f"{rel}: LoadBalancer Service {ns}/{name} is not a pinned gateway Service")
         if d.get("kind") == "EnvoyProxy":
             svc = ((((d.get("spec") or {}).get("provider") or {}).get("kubernetes") or {}).get("envoyService") or {})
-            if svc.get("name") != "public-gateway":
-                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} envoyService.name must be public-gateway")
+            proxy_name = _meta(d).get("name")
+            expected_service = {"gateway": "public-gateway", "agents": "agents-gateway"}.get(proxy_name)
+            expected_pip = {"gateway": "pip-aks-infra-dev-ingress", "agents": "pip-aks-infra-dev-agents"}.get(proxy_name)
+            if expected_service is None or svc.get("name") != expected_service:
+                errors.append(f"{rel}: EnvoyProxy {proxy_name} envoyService.name must be its pinned Service")
             if (svc.get("labels") or {}).get("spudossity.io/ingress-entrypoint") != "true":
-                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} missing label spudossity.io/ingress-entrypoint")
-            if (svc.get("annotations") or {}).get("service.beta.kubernetes.io/azure-pip-name") != "pip-aks-infra-dev-ingress":
-                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} missing annotation service.beta.kubernetes.io/azure-pip-name=pip-aks-infra-dev-ingress")
-            if svc.get("loadBalancerIP") not in (None, "172.206.33.34"):
-                errors.append(f"{rel}: EnvoyProxy {_meta(d).get('name')} loadBalancerIP must be 172.206.33.34 when set")
+                errors.append(f"{rel}: EnvoyProxy {proxy_name} missing label spudossity.io/ingress-entrypoint")
+            if expected_pip is None or (svc.get("annotations") or {}).get("service.beta.kubernetes.io/azure-pip-name") != expected_pip:
+                errors.append(f"{rel}: EnvoyProxy {proxy_name} missing its pinned azure-pip-name annotation")
+            if proxy_name == "agents" and svc.get("loadBalancerIP"):
+                errors.append(f"{rel}: EnvoyProxy agents loadBalancerIP must be unset")
+            elif proxy_name != "agents" and svc.get("loadBalancerIP") not in (None, "172.206.33.34"):
+                errors.append(f"{rel}: EnvoyProxy {proxy_name} loadBalancerIP must be 172.206.33.34 when set")
     return errors
 
 
@@ -658,6 +750,7 @@ def check_cluster(gator, root, cluster):
     exposed_prefixes = []
     exposed_routes = []
     proxy_egress = None
+    agents_proxy_egress = None
     for overlay in overlays:
         rel = os.path.relpath(overlay, root)
         app = rel.split(os.sep)[1]
@@ -698,6 +791,8 @@ def check_cluster(gator, root, cluster):
         addon_errors += check_internet_ingress(docs, rel)
         addon_errors += check_addon_cilium(rel, docs)
         addon_errors += check_hsts(docs, rel)
+        addon_errors += check_agents_headers(docs, rel)
+        addon_errors += check_agents_proxy_egress(docs, rel)
         addon_errors += check_gateway_network_baseline(docs, rel)
         if rel.startswith("apps/gateway/"):
             proxy_egress = next(
@@ -706,6 +801,15 @@ def check_cluster(gator, root, cluster):
                     if d.get("kind") == "NetworkPolicy"
                     and _meta(d).get("namespace") == "gateway"
                     and _meta(d).get("name") == "envoy-egress"
+                ),
+                None,
+            )
+            agents_proxy_egress = next(
+                (
+                    d for d in docs
+                    if d.get("kind") == "NetworkPolicy"
+                    and _meta(d).get("namespace") == "gateway"
+                    and _meta(d).get("name") == "agents-proxy-egress"
                 ),
                 None,
             )
@@ -721,7 +825,7 @@ def check_cluster(gator, root, cluster):
         addon_checked.append(rel)
 
     overlap_errors = []
-    flat = [(app, prefix, rel) for app, prefixes, rel in exposed_prefixes for prefix in prefixes]
+    flat = [(app, prefix, rel) for app, prefixes, rel in exposed_prefixes for prefix in prefixes if prefix != "/"]
     for i, (app_a, a, rel_a) in enumerate(flat):
         for app_b, b, rel_b in flat[i + 1:]:
             if prefixes_overlap(a, b):
@@ -731,7 +835,7 @@ def check_cluster(gator, root, cluster):
             fail(e)
         custom_failed = 1
 
-    egress_errors = check_proxy_egress_for_routes(proxy_egress, exposed_routes)
+    egress_errors = check_proxy_egress_for_routes(proxy_egress, exposed_routes, agents_proxy_egress)
     if egress_errors:
         for e in egress_errors:
             fail(e)

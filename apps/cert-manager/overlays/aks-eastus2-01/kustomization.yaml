@@ -5,7 +5,9 @@ resources:
   - clusterissuer-letsencrypt-staging.yaml
   - clusterissuer-letsencrypt.yaml
   - ../../../gateway/hostname
+  - clusterissuer-letsencrypt-agents.yaml
   - certificate-public-tls.yaml
+  - certificate-agents-tls.yaml
 replacements:
   - source:
       kind: ConfigMap
@@ -15,5 +17,15 @@ replacements:
       - select:
           kind: Certificate
           name: public-tls
+        fieldPaths:
+          - spec.dnsNames.0
+  - source:
+      kind: ConfigMap
+      name: agents-hostname
+      fieldPath: data.hostname
+    targets:
+      - select:
+          kind: Certificate
+          name: agents-tls
         fieldPaths:
           - spec.dnsNames.0
