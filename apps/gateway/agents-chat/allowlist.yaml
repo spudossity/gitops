@@ -1,0 +1,4 @@
+# Source of truth for the agent chat email allowlist.
+# Until QA passes: spudoss@gmail.com and the QA test account spudossity@gmail.com.
+# Row 5 removes spudossity@gmail.com.
+emails: spudoss@gmail.com,spudossity@gmail.com

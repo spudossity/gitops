@@ -15,3 +15,13 @@ replacements:
           name: public
         fieldPaths:
           - spec.listeners.*.hostname
+  - source:
+      kind: ConfigMap
+      name: agents-hostname
+      fieldPath: data.hostname
+    targets:
+      - select:
+          kind: Gateway
+          name: agents
+        fieldPaths:
+          - spec.listeners.*.hostname

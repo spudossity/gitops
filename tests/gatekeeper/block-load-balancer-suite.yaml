@@ -29,6 +29,18 @@ tests:
         object: block-load-balancer/allow-public-gateway-matching-loadbalancerip.yaml
         assertions:
           - violations: "no"
+      - name: allow-agents-gateway
+        object: block-load-balancer/allow-agents-gateway.yaml
+        assertions:
+          - violations: "no"
+      - name: deny-agents-gateway-with-public-pip
+        object: block-load-balancer/deny-agents-gateway-with-public-pip.yaml
+        assertions:
+          - violations: "yes"
+      - name: deny-public-gateway-with-agents-pip
+        object: block-load-balancer/deny-public-gateway-with-agents-pip.yaml
+        assertions:
+          - violations: "yes"
   - name: block-nodeport-externalips
     template: ../../apps/gatekeeper-policies/base/templates/block-nodeport-externalips.yaml
     constraint: ../../apps/gatekeeper-policies/base/constraints/block-nodeport-externalips.yaml

@@ -79,7 +79,8 @@ class GatewayTest(unittest.TestCase):
         hostname = yaml.safe_load((ROOT / "apps/gateway/hostname/hostname.yaml").read_text())["data"]["hostname"]
 
         gateways = [d for d in gateway if d["kind"] == "Gateway"]
-        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in gateways], [("gateway", "public")])
+        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in gateways], [("gateway", "agents"), ("gateway", "public")])
+        gateways = [d for d in gateways if d["metadata"]["name"] == "public"]
         listeners = {l["name"]: l for l in gateways[0]["spec"]["listeners"]}
         self.assertEqual(sorted(listeners), ["http", "https"])
         for listener in listeners.values():
@@ -96,7 +97,8 @@ class GatewayTest(unittest.TestCase):
             )
 
         proxies = [d for d in gateway if d["kind"] == "EnvoyProxy"]
-        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in proxies], [("gateway", "gateway")])
+        self.assertEqual([(d["metadata"].get("namespace"), d["metadata"]["name"]) for d in proxies], [("gateway", "agents"), ("gateway", "gateway")])
+        proxies = [d for d in proxies if d["metadata"]["name"] == "gateway"]
         service = proxies[0]["spec"]["provider"]["kubernetes"]["envoyService"]
         self.assertEqual(service.get("type"), "LoadBalancer")
         self.assertEqual(service.get("name"), "public-gateway")
@@ -187,7 +189,7 @@ class GatewayTest(unittest.TestCase):
                 [d["metadata"]["name"] for d in docs if d["kind"] == "ConfigMap" and d["metadata"].get("namespace") == "gateway"],
                 [],
             )
-        listeners = next(d for d in gateway if d["kind"] == "Gateway")["spec"]["listeners"]
+        listeners = next(d for d in gateway if d["kind"] == "Gateway" and d["metadata"]["name"] == "public")["spec"]["listeners"]
         self.assertEqual([l.get("hostname") for l in listeners], [hostname, hostname])
         cert = next(d for d in cert_manager if d["kind"] == "Certificate" and d["metadata"]["name"] == "public-tls")
         self.assertEqual(cert["spec"]["dnsNames"], [hostname])
@@ -764,3 +766,67 @@ class GamesRouteRenderTest(unittest.TestCase):
             {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"},
         )
         self.assertEqual(rule["backendRefs"], [{"name": "games", "port": 8080}])
+
+
+class AgentsGatewayTests(unittest.TestCase):
+    def render(self, path):
+        return GatewayTest().render(path)
+
+    def test_agents_gateway_loadbalancer_uses_agents_pip(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        proxy = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "agents")
+        kube = proxy["spec"]["provider"]["kubernetes"]
+        service = kube["envoyService"]
+        self.assertEqual(service["type"], "LoadBalancer")
+        self.assertEqual(service["name"], "agents-gateway")
+        self.assertEqual(service["labels"]["spudossity.io/ingress-entrypoint"], "true")
+        self.assertEqual(service["externalTrafficPolicy"], "Local")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-pip-name"], "pip-aks-infra-dev-agents")
+        self.assertEqual(service["annotations"]["service.beta.kubernetes.io/azure-load-balancer-resource-group"], "rg-infra-dev")
+        self.assertNotIn("loadBalancerIP", service)
+        public = next(d for d in docs if d["kind"] == "EnvoyProxy" and d["metadata"]["name"] == "gateway")
+        self.assertEqual(kube["envoyDeployment"]["container"]["image"], public["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["image"])
+        self.assertEqual(kube["envoyDeployment"]["container"]["resources"], public["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]["resources"])
+        gateway = next(d for d in docs if d["kind"] == "Gateway" and d["metadata"]["name"] == "agents")
+        self.assertEqual(gateway["spec"]["infrastructure"]["parametersRef"]["name"], "agents")
+        listeners = {l["name"]: l for l in gateway["spec"]["listeners"]}
+        self.assertEqual(sorted(listeners), ["http", "https"])
+        host = "spudossity-aks-eastus2-01-agents.eastus2.cloudapp.azure.com"
+        self.assertEqual(listeners["http"]["hostname"], host)
+        self.assertEqual(listeners["https"]["hostname"], host)
+        self.assertEqual(listeners["https"]["tls"]["certificateRefs"], [{"name": "agents-tls"}])
+        self.assertEqual(listeners["http"]["allowedRoutes"]["namespaces"]["from"], "Same")
+        self.assertEqual(
+            listeners["https"]["allowedRoutes"]["namespaces"]["selector"]["matchExpressions"],
+            [{"key": "spudossity.io/domain", "operator": "In", "values": ["agents"]}],
+        )
+
+    def test_agents_headers_strip_identity_and_set_hsts(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_gator", ROOT / "scripts/check-gator.py")
+        cg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cg)
+        self.assertEqual(cg.check_agents_headers(docs, "apps/gateway/overlays/aks-eastus2-01"), [])
+        policy = next(d for d in docs if d["kind"] == "ClientTrafficPolicy" and d["metadata"]["name"] == "agents-headers")
+        self.assertIn("X-OpenWebUI-Chat-Id", policy["spec"]["earlyRequestHeaders"]["remove"])
+        self.assertEqual(len(policy["spec"]["earlyRequestHeaders"]["remove"]), 12)
+
+    def test_agents_allowlist_has_justin_and_qa_account(self):
+        data = yaml.safe_load((ROOT / "apps/gateway/agents-chat/allowlist.yaml").read_text())
+        self.assertEqual(data["emails"], "spudoss@gmail.com,spudossity@gmail.com")
+
+    def test_agents_proxy_egress_reaches_open_webui_and_google(self):
+        docs = self.render("apps/gateway/overlays/aks-eastus2-01")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_gator", ROOT / "scripts/check-gator.py")
+        cg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cg)
+        self.assertEqual(cg.check_agents_proxy_egress(docs, "apps/gateway/overlays/aks-eastus2-01"), [])
+        policy = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "agents-proxy-egress")
+        shared = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "envoy-egress")
+        self.assertFalse(any(
+            any((peer.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0" for peer in rule.get("to") or [])
+            for rule in shared["spec"]["egress"]
+        ))
+        self.assertEqual(policy["spec"]["podSelector"]["matchLabels"]["gateway.networking.k8s.io/gateway-name"], "agents")
